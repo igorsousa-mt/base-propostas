@@ -113,26 +113,50 @@ async function entrar(page: PwPage, c: Conta) {
     await vendas.click();
     await page.waitForURL(/portalvenda/, { timeout: 45000 });
   } else if (!/portalvenda/.test(page.url())) {
-    const msg = await page.locator(".alert, .toast, .modal-body").allInnerTexts().catch(() => []);
-    if (/login/.test(page.url())) throw new Error(`login falhou (${msg.join(" ").slice(0, 120) || "sem mensagem"})`);
+    if (/login/.test(page.url())) {
+      const txt = await page.locator("body").innerText().catch(() => "");
+      if (/senha incorret/i.test(txt)) throw new Error("login falhou: usuário ou senha incorretos (confira no PLANIUM_ACCOUNTS)");
+      throw new Error("login falhou (sem mensagem)");
+    }
     await page.goto(`${BASE}/web/portalvenda/`, { waitUntil: "domcontentloaded" });
   }
 }
 
 async function listar(page: PwPage): Promise<PortalProp[]> {
-  await page.goto(`${BASE}/web/portalvenda/finalizadas`, { waitUntil: "domcontentloaded" });
-  await page.waitForFunction(
-    () => {
+  // garante o app de vendas carregado e troca para "Enviadas" pelo roteador do próprio app (sem recarregar a página)
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  await page.waitForFunction(() => !!(window as any).angular?.element(document.body).injector?.(), null, { timeout: 60000, polling: 500 });
+  await page.waitForTimeout(2000);
+  await page.evaluate(() => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const inj = (window as any).angular.element(document.body).injector();
+    inj.get("$location").path("/portalvenda/finalizadas");
+    inj.get("$rootScope").$applyAsync();
+  });
+  const ler = () =>
+    page.evaluate(() => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const w = window as any;
+      if (!/finalizadas/.test(location.pathname)) return { ok: false, n: -1 };
       const t = document.querySelector("table");
-      if (!t || !w.angular) return false;
-      const s = w.angular.element(t).scope();
-      return s && Array.isArray(s.propostasRaw) && (s.propostasRaw.length > 0 || /de 0 resultados/.test(document.body.innerText));
-    },
-    null,
-    { timeout: 120000, polling: 1000 }
-  );
+      const s = t && w.angular.element(t).scope();
+      const carregando = [...document.querySelectorAll(".modal, .swal2-container, [role=dialog]")].some(
+        (e) => (e as HTMLElement).offsetParent !== null && /Inicializando|Carregando/i.test((e as HTMLElement).innerText)
+      );
+      if (!s || !Array.isArray(s.propostasRaw) || carregando) return { ok: false, n: -2 };
+      return { ok: true, n: s.propostasRaw.length, total: s.totalItems };
+    });
+  let ultimo = -99, iguais = 0;
+  const fim = Date.now() + 240000;
+  while (Date.now() < fim) {
+    const r = await ler().catch(() => ({ ok: false, n: -3 }));
+    if (r.ok && r.n === ultimo) iguais++;
+    else iguais = 0;
+    ultimo = r.ok ? r.n : -99;
+    if (iguais >= 3) break; // estável por ~6s
+    await page.waitForTimeout(2000);
+  }
+  if (iguais < 3) throw new Error(`lista de Enviadas não carregou (${page.url()})`);
   return page.evaluate(() => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const s = (window as any).angular.element(document.querySelector("table")).scope();
@@ -146,14 +170,20 @@ async function listar(page: PwPage): Promise<PortalProp[]> {
 
 async function urlPdf(page: PwPage, id: number): Promise<string> {
   const r = await page.evaluate(async (id) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const w = window as any;
     const svc = performance.getEntriesByType("resource").map((e) => e.name).find((n) => /\/svc\/(portalvenda|common)\//.test(n));
     const base = svc ? svc.replace(/\/svc\/.*/, "/svc") : "https://v25-svc.planium.io/prod2/svc";
-    const res = await fetch(base + "/common/s3.api", {
-      method: "POST",
-      headers: { "Content-Type": "application/json;charset=utf-8", Accept: "application/json, text/plain, */*", "Planium-dnv-Session": sessionStorage.bitix_session || "", "planium-dnv-fqdn": location.host },
-      body: JSON.stringify({ action: "gets3url", tipo: "proposta", propnum: id }),
-    });
-    return res.json();
+    const $http = w.angular.element(document.body).injector().get("$http");
+    try {
+      const res = await $http.post(base + "/common/s3.api", { action: "gets3url", tipo: "proposta", propnum: id }, {
+        headers: { "Planium-dnv-Session": sessionStorage.bitix_session || "", "planium-dnv-fqdn": location.host },
+      });
+      return res.data;
+    } catch (e) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      return { retcode: (e as any)?.status, message: "erro http " + JSON.stringify((e as any)?.data || "").slice(0, 80) };
+    }
   }, id);
   if (!r?.s3url) throw new Error(`sem URL do PDF (${r?.retcode} ${r?.message || ""})`);
   return r.s3url;
