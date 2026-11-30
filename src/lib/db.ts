@@ -1,0 +1,90 @@
+import { neon } from "@neondatabase/serverless";
+import type { Proposta } from "./parser";
+import { praca } from "./pracas";
+
+export const sql = neon(process.env.DATABASE_URL || process.env.POSTGRES_URL || "postgres://invalid");
+
+let ready: Promise<unknown> | null = null;
+export function ensureSchema() {
+  ready ||= (async () => {
+    await sql`CREATE TABLE IF NOT EXISTS propostas (
+      id serial PRIMARY KEY,
+      numero_proposta text UNIQUE NOT NULL,
+      planium_id bigint UNIQUE,
+      origem text NOT NULL DEFAULT 'planium',
+      praca_codigo text,
+      praca_nome text,
+      vendedor_codigo text,
+      vendedor_nome text,
+      corretora_nome text,
+      data_proposta date,
+      data_vigencia date,
+      status text,
+      cnpj text,
+      razao_social text,
+      titular text,
+      total_vidas int,
+      valor_total numeric(12,2),
+      dados jsonb NOT NULL,
+      drive_file_id text,
+      drive_url text,
+      arquivo_nome text,
+      created_at timestamptz DEFAULT now(),
+      updated_at timestamptz DEFAULT now()
+    )`;
+    await sql`CREATE INDEX IF NOT EXISTS propostas_data_idx ON propostas (data_proposta DESC)`;
+    await sql`CREATE INDEX IF NOT EXISTS propostas_praca_idx ON propostas (praca_codigo)`;
+    await sql`CREATE INDEX IF NOT EXISTS propostas_vend_idx ON propostas (vendedor_codigo)`;
+  })().catch((e) => {
+    ready = null;
+    throw e;
+  });
+  return ready;
+}
+
+export type Ingest = {
+  dados: Proposta;
+  origem?: "planium" | "manual" | "drive";
+  planium_id?: number | null;
+  status?: string | null;
+  data_vigencia?: string | null;
+  data_proposta?: string | null;
+  drive_file_id?: string | null;
+  drive_url?: string | null;
+  arquivo_nome?: string | null;
+};
+
+const d = (s?: string | null) => (s && /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : null);
+
+export async function upsertProposta(i: Ingest) {
+  await ensureSchema();
+  const p = i.dados;
+  if (!p.numero_proposta) throw new Error("numero_proposta ausente");
+  const titular = p.beneficiarios[0]?.nome || p.responsavel_nome || p.razao_social;
+  const pr = praca(p.praca_codigo);
+  const rows = await sql`
+    INSERT INTO propostas (numero_proposta, planium_id, origem, praca_codigo, praca_nome, vendedor_codigo, vendedor_nome,
+      corretora_nome, data_proposta, data_vigencia, status, cnpj, razao_social, titular, total_vidas, valor_total, dados,
+      drive_file_id, drive_url, arquivo_nome)
+    VALUES (${p.numero_proposta}, ${i.planium_id ?? null}, ${i.origem || "planium"}, ${p.praca_codigo || null}, ${pr.nome},
+      ${p.vendedor_codigo || null}, ${p.vendedor_nome || null}, ${p.corretora_nome || null},
+      ${d(i.data_proposta) || d(p.data_proposta)}, ${d(i.data_vigencia)}, ${i.status ?? null}, ${p.cnpj || null},
+      ${p.razao_social || null}, ${titular || null}, ${p.total_vidas}, ${p.valor_total}, ${JSON.stringify(p)},
+      ${i.drive_file_id ?? null}, ${i.drive_url ?? null}, ${i.arquivo_nome ?? null})
+    ON CONFLICT (numero_proposta) DO UPDATE SET
+      planium_id = COALESCE(EXCLUDED.planium_id, propostas.planium_id),
+      praca_codigo = EXCLUDED.praca_codigo, praca_nome = EXCLUDED.praca_nome,
+      vendedor_codigo = EXCLUDED.vendedor_codigo, vendedor_nome = EXCLUDED.vendedor_nome,
+      corretora_nome = EXCLUDED.corretora_nome,
+      data_proposta = COALESCE(EXCLUDED.data_proposta, propostas.data_proposta),
+      data_vigencia = COALESCE(EXCLUDED.data_vigencia, propostas.data_vigencia),
+      status = COALESCE(EXCLUDED.status, propostas.status),
+      cnpj = EXCLUDED.cnpj, razao_social = EXCLUDED.razao_social, titular = EXCLUDED.titular,
+      total_vidas = EXCLUDED.total_vidas, valor_total = EXCLUDED.valor_total, dados = EXCLUDED.dados,
+      drive_file_id = COALESCE(EXCLUDED.drive_file_id, propostas.drive_file_id),
+      drive_url = COALESCE(EXCLUDED.drive_url, propostas.drive_url),
+      arquivo_nome = COALESCE(EXCLUDED.arquivo_nome, propostas.arquivo_nome),
+      updated_at = now()
+    RETURNING id`;
+  return rows[0]?.id as number;
+}

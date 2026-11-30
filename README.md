@@ -1,36 +1,12 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Base de Propostas
 
-## Getting Started
+Base unificada das propostas de vendas (Planium/GNDI-Hapvida + PDFs anexados manualmente).
 
-First, run the development server:
+- **Site** (Next.js, Vercel) — lista com busca/filtros; clique no titular abre empresa, planos, beneficiários, assistenciais, vendedor/praça; atalho para baixar o PDF; botão **Anexar proposta** (lê o PDF no navegador e salva no mesmo padrão).
+- **Banco**: Postgres (Neon via Vercel) — tabela `propostas` criada automaticamente.
+- **PDFs**: Google Drive `BITIX CONTRATOS/<praça>` via Apps Script (`apps-script/Code.gs`).
+- **Robô** (`robot/robo.mts`, GitHub Actions `.github/workflows/robo.yml`): 2x por dia entra em cada acesso do portal, baixa as propostas novas, lê, envia ao Drive e à base, e atualiza status.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
-
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
-
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Variáveis
+Vercel: `DATABASE_URL` (Neon), `SITE_PASSWORD`, `SESSION_SECRET`, `INGEST_TOKEN`, `DRIVE_WEBAPP_URL`, `DRIVE_SECRET`.
+GitHub secrets: `PLANIUM_ACCOUNTS`, `SITE_URL`, `INGEST_TOKEN`, `DRIVE_WEBAPP_URL`, `DRIVE_SECRET`.
