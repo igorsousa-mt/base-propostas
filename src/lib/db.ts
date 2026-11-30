@@ -2,7 +2,7 @@ import { neon } from "@neondatabase/serverless";
 import type { Proposta } from "./parser";
 import { praca } from "./pracas";
 
-export const sql = neon(process.env.DATABASE_URL || process.env.POSTGRES_URL || "postgres://invalid");
+export const sql = neon(process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.STORAGE_URL || process.env.DATABASE_URL_UNPOOLED || "postgres://invalid");
 
 let ready: Promise<unknown> | null = null;
 export function ensureSchema() {
