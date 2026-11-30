@@ -98,9 +98,12 @@ async function ler(buf: Uint8Array) {
 // ------------------------------------------------------------------ portal
 async function entrar(page: PwPage, c: Conta) {
   await page.goto(`${BASE}/web/login/?tipo=admin`, { waitUntil: "domcontentloaded" });
-  await page.getByPlaceholder("Usuário").fill(c.login);
-  await page.getByPlaceholder("Senha").fill(c.senha);
-  await page.getByPlaceholder("Senha").press("Enter");
+  const user = page.locator('input#userid, input[name="userid"]').first();
+  const pass = page.locator('input[type="password"]').first();
+  await user.waitFor({ state: "visible", timeout: 30000 });
+  await user.fill(c.login);
+  await pass.fill(c.senha);
+  await pass.press("Enter");
   const vendas = page.getByText("Ver as Vendas", { exact: false });
   await Promise.race([
     vendas.waitFor({ state: "visible", timeout: 45000 }),
