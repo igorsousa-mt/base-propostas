@@ -15,8 +15,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
-      - run: npx tsx robot/diag.mts
+      - run: npx tsx robot/teste-api.mts
         env:
           PLANIUM_ACCOUNTS: ${{ secrets.PLANIUM_ACCOUNTS }}
           FILIAL: ${{ inputs.filial }}
