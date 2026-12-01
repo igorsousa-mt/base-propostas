@@ -27,7 +27,7 @@ type Row = {
 type Resp = {
   rows: Row[];
   total: { n: number; vidas: number; valor: number };
-  facets: { pracas: { codigo: string; nome: string }[] | null; vendedores: { codigo: string; nome: string; praca: string }[] | null; status: string[] | null };
+  facets: { pracas: { codigo: string; nome: string }[] | null; vendedores: { nome: string; praca: string }[] | null; status: string[] | null };
   page: number;
   size: number;
 };
@@ -90,7 +90,7 @@ export default function Base() {
   }, [carregar]);
 
   const vendedores = useMemo(
-    () => (data?.facets.vendedores || []).filter((v) => !praca || v.praca === praca),
+    () => [...new Set((data?.facets.vendedores || []).filter((v) => !praca || v.praca === praca).map((v) => v.nome))].sort((a, b) => a.localeCompare(b, "pt-BR")),
     [data, praca]
   );
   const pages = data ? Math.max(1, Math.ceil(data.total.n / data.size)) : 1;
@@ -136,7 +136,7 @@ export default function Base() {
         </label>
         <Sel label="Praça" value={praca} onChange={(v) => { setPraca(v); setVend(""); }}
           opts={(data?.facets.pracas || []).map((p) => [p.codigo, `${p.codigo} · ${p.nome}`])} />
-        <Sel label="Vendedor" value={vend} onChange={setVend} opts={vendedores.map((v) => [v.codigo, `${v.nome} (${v.codigo})`])} />
+        <Sel label="Vendedor" value={vend} onChange={setVend} opts={vendedores.map((n) => [n, n])} />
         <Sel label="Status" value={status} onChange={setStatus} opts={(data?.facets.status || []).map((s) => [s, STATUS_TXT[s] || s])} />
         <label><span className="text-xs text-slate-500">De</span>
           <input type="date" value={de} onChange={(e) => setDe(e.target.value)} className="block border border-slate-300 rounded-lg px-2 py-2 text-sm" /></label>

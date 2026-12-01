@@ -24,7 +24,7 @@ export async function GET(req: Request) {
     conds.push(`(${parts.join(" OR ")})`);
   }
   if (q.get("praca")) conds.push(`praca_codigo = ${p(q.get("praca"))}`);
-  if (q.get("vendedor")) conds.push(`vendedor_codigo = ${p(q.get("vendedor"))}`);
+  if (q.get("vendedor")) conds.push(`vendedor_nome = ${p(q.get("vendedor"))}`);
   if (q.get("status")) conds.push(`status = ${p(q.get("status"))}`);
   if (q.get("origem")) conds.push(`origem = ${p(q.get("origem"))}`);
   if (q.get("de")) conds.push(`data_proposta >= ${p(q.get("de"))}::date`);
@@ -50,7 +50,7 @@ export async function GET(req: Request) {
     ),
     sql`SELECT
       (SELECT json_agg(json_build_object('codigo', c, 'nome', n) ORDER BY n) FROM (SELECT DISTINCT praca_codigo c, praca_nome n FROM propostas WHERE praca_codigo IS NOT NULL) a) AS pracas,
-      (SELECT json_agg(json_build_object('codigo', c, 'nome', n, 'praca', pc) ORDER BY n) FROM (SELECT DISTINCT ON (vendedor_codigo) vendedor_codigo c, vendedor_nome n, praca_codigo pc FROM propostas WHERE vendedor_codigo IS NOT NULL ORDER BY vendedor_codigo, updated_at DESC) b) AS vendedores,
+      (SELECT json_agg(json_build_object('nome', n, 'praca', pc) ORDER BY n) FROM (SELECT DISTINCT vendedor_nome n, praca_codigo pc FROM propostas WHERE vendedor_nome IS NOT NULL AND vendedor_nome <> '') b) AS vendedores,
       (SELECT json_agg(DISTINCT status) FROM propostas WHERE status IS NOT NULL) AS status`,
   ]);
   return NextResponse.json({ rows, total: tot[0], facets: facets[0], page, size });
