@@ -99,27 +99,31 @@ async function ler(buf: Uint8Array) {
 }
 
 // ------------------------------------------------------------------ portal
-async function entrar(page: PwPage, c: Conta) {
+async function entrar(page: PwPage, c: Conta, tentativa = 1): Promise<void> {
   await page.goto(`${BASE}/web/login/?tipo=admin`, { waitUntil: "domcontentloaded" });
   const user = page.locator('input#userid, input[name="userid"]').first();
   const pass = page.locator('input[type="password"]').first();
   await user.waitFor({ state: "visible", timeout: 30000 });
   await user.fill(c.login);
   await pass.fill(c.senha);
-  await pass.press("Enter");
+  const botao = page.getByRole("button", { name: /Entrar/i }).first();
+  if (await botao.isVisible().catch(() => false)) await botao.click();
+  else await pass.press("Enter");
   const vendas = page.getByText("Ver as Vendas", { exact: false });
   await Promise.race([
-    vendas.waitFor({ state: "visible", timeout: 45000 }),
-    page.waitForURL(/portalvenda|admin\/dashboard/, { timeout: 45000 }),
+    vendas.waitFor({ state: "visible", timeout: 60000 }),
+    page.waitForURL(/portalvenda|admin\/dashboard/, { timeout: 60000 }),
+    page.getByText(/senha incorret/i).waitFor({ state: "visible", timeout: 60000 }),
   ]).catch(() => {});
   if (await vendas.isVisible().catch(() => false)) {
     await vendas.click();
-    await page.waitForURL(/portalvenda/, { timeout: 45000 });
+    await page.waitForURL(/portalvenda/, { timeout: 60000 });
   } else if (!/portalvenda/.test(page.url())) {
     if (/login/.test(page.url())) {
       const txt = await page.locator("body").innerText().catch(() => "");
       if (/senha incorret/i.test(txt)) throw new Error("login falhou: usuário ou senha incorretos (confira no PLANIUM_ACCOUNTS)");
-      throw new Error("login falhou (sem mensagem)");
+      if (tentativa < 2) return entrar(page, c, tentativa + 1); // travou sem resposta: tenta de novo
+      throw new Error("login falhou: o portal não respondeu ao Entrar");
     }
     await page.goto(`${BASE}/web/portalvenda/`, { waitUntil: "domcontentloaded" });
   }
