@@ -93,7 +93,8 @@ async function ler(buf: Uint8Array) {
   try {
     return parseProposta(await extractPages(pdf));
   } finally {
-    await (pdf as unknown as { destroy?: () => Promise<void> }).destroy?.();
+    await pdf.cleanup().catch(() => {});
+    await pdf.loadingTask.destroy().catch(() => {}); // libera a memória do pdf.js
   }
 }
 

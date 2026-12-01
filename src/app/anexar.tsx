@@ -35,6 +35,7 @@ export default function Anexar({ onClose, onSaved }: { onClose: () => void; onSa
       const { getDocumentProxy } = await import("unpdf");
       const pdf = await getDocumentProxy(new Uint8Array(await f.arrayBuffer()));
       const r = parseProposta(await extractPages(pdf));
+      await pdf.loadingTask.destroy().catch(() => {});
       setP(r);
       setEtapa("revisar");
     } catch (e) {
