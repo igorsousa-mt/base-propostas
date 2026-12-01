@@ -54,7 +54,9 @@ try {
   console.log("escolhidos:", JSON.stringify({ responsavel: nRF, dependentes: nDep, linhas: linhas.length }));
   for (const [nome, num] of [["resp-financeiro", nRF], ["com-dependentes", nDep]] as const) {
     if (!num) continue;
-    await page.goto("https://www.hapvida.com.br/corretor/pages/cadastro/busca_orcamento.faces", { waitUntil: "domcontentloaded" });
+    await page.goto("https://www.hapvida.com.br/corretor/pages/cadastro/busca_orcamento.faces", { waitUntil: "networkidle" });
+    await page.waitForTimeout(1500);
+    if (proc) await page.locator('[id="formulario_busca:status"]').selectOption({ label: proc });
     await page.locator('[id="formulario_busca:dataInicio"]').fill(dd(new Date(hoje.getFullYear(), hoje.getMonth() - 2, 1)));
     await page.locator('[id="formulario_busca:dataFim"]').fill(dd(hoje));
     await page.locator('[id="formulario_busca:numeroMatricula"]').fill(String(num).replace(/\D/g, ""));
