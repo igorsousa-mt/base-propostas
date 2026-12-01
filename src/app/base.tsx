@@ -2,6 +2,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import type { Proposta } from "@/lib/parser";
 import Anexar from "./anexar";
+import { praca as pracaInfo } from "@/lib/pracas";
 
 type Row = {
   id: number;
@@ -173,7 +174,7 @@ export default function Base() {
               <th className="text-left px-3 py-2">Nº proposta</th>
               <th className="text-left px-3 py-2">Data</th>
               <th className="text-left px-3 py-2">Plano</th>
-              <th className="text-left px-3 py-2">Praça</th>
+              <th className="text-center px-3 py-2">Praça</th>
               <th className="text-left px-3 py-2">Vendedor</th>
               <th className="text-right px-3 py-2">Vidas</th>
               <th className="text-right px-3 py-2">Valor</th>
@@ -208,7 +209,10 @@ export default function Base() {
                       <span className="inline-block mt-1 text-[10px] font-medium px-1.5 py-0.5 rounded bg-amarelo/20 text-laranja-escuro ring-1 ring-amarelo/50">+ odonto</span>
                     )}
                   </td>
-                  <td className="px-3 py-2 text-xs">{r.praca_codigo} <span className="text-slate-500">{r.praca_nome}</span></td>
+                  <td className="px-3 py-2 text-xs text-center whitespace-nowrap">
+                    <div className="font-semibold text-navy">{r.praca_codigo || "—"}</div>
+                    <div className="text-slate-500">{pracaInfo(r.praca_codigo).curto}</div>
+                  </td>
                   <td className="px-3 py-2 text-xs">{r.vendedor_nome}<div className="text-slate-400">{r.vendedor_codigo}</div></td>
                   <td className="px-3 py-2 text-right">{r.total_vidas ?? "—"}</td>
                   <td className="px-3 py-2 text-right whitespace-nowrap">{brl(r.valor_total)}</td>
