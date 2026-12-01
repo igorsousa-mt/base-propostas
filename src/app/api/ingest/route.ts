@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { isRobot } from "@/lib/auth";
 import { ensureSchema, sql, upsertProposta, type Ingest } from "@/lib/db";
+import { praca } from "@/lib/pracas";
 
 export const maxDuration = 60;
 
@@ -21,9 +22,14 @@ export async function POST(req: Request) {
   }
   let atualizados = 0;
   for (const s of body.status || []) {
+    const pc = s.praca_codigo ?? null;
+    const pn = pc ? praca(pc).nome : null;
     const r = await sql`UPDATE propostas SET status = ${s.status}, planium_id = COALESCE(planium_id, ${s.planium_id ?? null}),
-      data_vigencia = COALESCE(${s.data_vigencia ?? null}::date, data_vigencia), updated_at = now()
-      WHERE numero_proposta = ${String(s.numero_proposta)} AND status IS DISTINCT FROM ${s.status} RETURNING id`;
+      data_vigencia = COALESCE(${s.data_vigencia ?? null}::date, data_vigencia),
+      praca_codigo = COALESCE(${pc}, praca_codigo), praca_nome = COALESCE(${pn}, praca_nome), updated_at = now()
+      WHERE (numero_proposta = ${String(s.numero_proposta)} OR planium_id = ${s.planium_id ?? null})
+        AND (status IS DISTINCT FROM ${s.status} OR (${pc}::text IS NOT NULL AND praca_codigo IS DISTINCT FROM ${pc}))
+      RETURNING id`;
     atualizados += r.length;
   }
   if (body.execucao) {

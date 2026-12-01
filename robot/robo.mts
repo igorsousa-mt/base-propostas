@@ -239,8 +239,8 @@ async function main() {
         // atualizações de status das que já existem
         const achar = (p: PortalProp) => porPlanium.get(String(p.propostaID)) || existentes.get(p.oper_propnum);
         const st = props
-          .filter((p) => achar(p) && achar(p)!.status !== p.status)
-          .map((p) => ({ numero_proposta: String(achar(p)!.numero_proposta ?? p.oper_propnum), planium_id: p.propostaID, status: p.status, data_vigencia: p.date_vigencia }));
+          .filter((p) => achar(p))
+          .map((p) => ({ numero_proposta: String(achar(p)!.numero_proposta ?? p.oper_propnum), planium_id: p.propostaID, status: p.status, data_vigencia: p.date_vigencia, praca_codigo: c.filial }));
         for (let i = 0; i < st.length; i += 200) resumo.status += (await site("/api/ingest", { status: st.slice(i, i + 200) })).atualizados;
 
         const novas = props.filter((p) => {
@@ -280,6 +280,9 @@ async function main() {
             const p = await ler(buf.slice()); // cópia: o pdf.js consome o buffer
             // vale o nº impresso no PDF (é o que nomeia os arquivos no Drive); o do portal só se o PDF não tiver
             p.numero_proposta ||= pp.oper_propnum;
+            // praça = filial do acesso (o PDF pode trazer o código de outra filial)
+            if (p.praca_codigo && p.praca_codigo !== c.filial) (p as Proposta & { praca_codigo_pdf?: string }).praca_codigo_pdf = p.praca_codigo;
+            p.praca_codigo = c.filial;
             if (p.avisos.length) resumo.avisos.push(`${p.numero_proposta}: ${p.avisos.join("; ")}`);
             let d = noDrive.get(p.numero_proposta) || noDrive.get(pp.oper_propnum);
             if (d) resumo.jaNoDrive++;
