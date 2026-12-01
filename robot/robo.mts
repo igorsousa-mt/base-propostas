@@ -200,8 +200,12 @@ async function pool<T>(itens: T[], n: number, fn: (t: T) => Promise<void>) {
 async function main() {
   const lista = contas();
   log(`${lista.length} acessos · modo ${MODO}`);
-  const existentes = new Map<string, { planium_id: number | null; status: string | null; no_drive: boolean; drive_file_id: string | null }>();
-  for (const e of await site("/api/existing")) existentes.set(String(e.numero_proposta), e);
+  const existentes = new Map<string, { planium_id: number | null; status: string | null; no_drive: boolean; drive_file_id: string | null; numero_proposta: string }>();
+  const porPlanium = new Map<string, { planium_id: number | null; status: string | null; no_drive: boolean; drive_file_id: string | null; numero_proposta: string }>();
+  for (const e of await site("/api/existing")) {
+    existentes.set(String(e.numero_proposta), e);
+    if (e.planium_id) porPlanium.set(String(e.planium_id), e);
+  }
   log(`${existentes.size} propostas já na base`);
 
   const noDrive = new Map<string, { id: string; url: string; nome: string; pasta: string }>();
@@ -230,13 +234,14 @@ async function main() {
         props.forEach((p) => vistosPortal.add(p.oper_propnum));
 
         // atualizações de status das que já existem
+        const achar = (p: PortalProp) => porPlanium.get(String(p.propostaID)) || existentes.get(p.oper_propnum);
         const st = props
-          .filter((p) => existentes.has(p.oper_propnum) && existentes.get(p.oper_propnum)!.status !== p.status)
-          .map((p) => ({ numero_proposta: p.oper_propnum, planium_id: p.propostaID, status: p.status, data_vigencia: p.date_vigencia }));
+          .filter((p) => achar(p) && achar(p)!.status !== p.status)
+          .map((p) => ({ numero_proposta: String(achar(p)!.numero_proposta ?? p.oper_propnum), planium_id: p.propostaID, status: p.status, data_vigencia: p.date_vigencia }));
         for (let i = 0; i < st.length; i += 200) resumo.status += (await site("/api/ingest", { status: st.slice(i, i + 200) })).atualizados;
 
         const novas = props.filter((p) => {
-          const e = existentes.get(p.oper_propnum);
+          const e = achar(p);
           return MODO === "completo" || !e || !e.no_drive || (e.drive_file_id && vazios.has(e.drive_file_id));
         });
         const fazer = novas.slice(0, Math.max(0, restantes));
@@ -266,13 +271,10 @@ async function main() {
             if (!res.ok) throw new Error(`download HTTP ${res.status}`);
             const buf = new Uint8Array(await res.arrayBuffer());
             const p = await ler(buf.slice()); // cópia: o pdf.js consome o buffer
+            // vale o nº impresso no PDF (é o que nomeia os arquivos no Drive); o do portal só se o PDF não tiver
             p.numero_proposta ||= pp.oper_propnum;
-            if (p.numero_proposta !== pp.oper_propnum) {
-              resumo.avisos.push(`${pp.oper_propnum}: nº no PDF diferente (${p.numero_proposta})`);
-              p.numero_proposta = pp.oper_propnum;
-            }
             if (p.avisos.length) resumo.avisos.push(`${p.numero_proposta}: ${p.avisos.join("; ")}`);
-            let d = noDrive.get(p.numero_proposta);
+            let d = noDrive.get(p.numero_proposta) || noDrive.get(pp.oper_propnum);
             if (d) resumo.jaNoDrive++;
             else {
               const nome = nomeArquivo(p, pp);

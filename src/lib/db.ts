@@ -62,6 +62,8 @@ export async function upsertProposta(i: Ingest) {
   if (!p.numero_proposta) throw new Error("numero_proposta ausente");
   const titular = p.beneficiarios[0]?.nome || p.responsavel_nome || p.razao_social;
   const pr = praca(p.praca_codigo);
+  // mesma proposta do portal gravada antes com outro número: fica só a versão atual
+  if (i.planium_id) await sql`DELETE FROM propostas WHERE planium_id = ${i.planium_id} AND numero_proposta <> ${p.numero_proposta}`;
   const rows = await sql`
     INSERT INTO propostas (numero_proposta, planium_id, origem, praca_codigo, praca_nome, vendedor_codigo, vendedor_nome,
       corretora_nome, data_proposta, data_vigencia, status, cnpj, razao_social, titular, total_vidas, valor_total, dados,

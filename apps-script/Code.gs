@@ -44,33 +44,36 @@ function hex(bytes) {
 
 function pasta(nome) {
   var root = DriveApp.getFolderById(ROOT_ID);
-  var it = root.getFoldersByName(nome || 'OUTRAS'); // (pastas vazias antigas podem ser apagadas à mão)
-  return it.hasNext() ? it.next() : root.createFolder(nome || 'OUTRAS');
-}
-
-function upload(b) {
-  var lock = LockService.getScriptLock();
+  nome = nome || 'OUTRAS';
+  var it = root.getFoldersByName(nome);
+  if (it.hasNext()) return it.next();
+  var lock = LockService.getScriptLock(); // trava só para não criar a mesma pasta duas vezes
   lock.waitLock(30000);
   try {
-    var dest = pasta(b.pasta);
-    // evita duplicar: se já existe arquivo começando com "<numero> - " na pasta, devolve ele
-    if (b.numero) {
-      var q = 'title contains "' + String(b.numero).replace(/"/g, '') + ' - " and trashed = false';
-      var ex = dest.searchFiles(q);
-      while (ex.hasNext()) {
-        var f0 = ex.next();
-        if (f0.getName().indexOf(String(b.numero) + ' - ') === 0) {
-          if (f0.getSize() > 0) return { ok: true, id: f0.getId(), url: f0.getUrl(), existia: true };
-          f0.setTrashed(true); // arquivo vazio (envio com falha) -> substitui
-        }
-      }
-    }
-    var blob = Utilities.newBlob(Utilities.base64Decode(b.base64), 'application/pdf', b.nome);
-    var f = dest.createFile(blob);
-    return { ok: true, id: f.getId(), url: f.getUrl(), existia: false };
+    it = root.getFoldersByName(nome);
+    return it.hasNext() ? it.next() : root.createFolder(nome);
   } finally {
     lock.releaseLock();
   }
+}
+
+function upload(b) {
+  var dest = pasta(b.pasta);
+  // evita duplicar: se já existe arquivo começando com "<numero> - " na pasta, devolve ele
+  if (b.numero) {
+    var q = 'title contains "' + String(b.numero).replace(/"/g, '') + ' - " and trashed = false';
+    var ex = dest.searchFiles(q);
+    while (ex.hasNext()) {
+      var f0 = ex.next();
+      if (f0.getName().indexOf(String(b.numero) + ' - ') === 0) {
+        if (f0.getSize() > 0) return { ok: true, id: f0.getId(), url: f0.getUrl(), existia: true };
+        f0.setTrashed(true); // arquivo vazio (envio com falha) -> substitui
+      }
+    }
+  }
+  var blob = Utilities.newBlob(Utilities.base64Decode(b.base64), 'application/pdf', b.nome);
+  var f = dest.createFile(blob);
+  return { ok: true, id: f.getId(), url: f.getUrl(), existia: false };
 }
 
 function listar() {
