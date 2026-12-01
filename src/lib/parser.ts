@@ -234,18 +234,18 @@ function parseBeneficiarios(p: Page, out: Proposta) {
   // Colunas pelo modelo paisagem (largura ≈ 884). Escala para outras larguras.
   const k = p.w / 883.89;
   const C = { nome: 150 * k, nasc: 360 * k, ec: 410 * k, mae: 450 * k, reg: 650 * k, valor: 735 * k, car: 795 * k };
-  const ancoras = p.items.filter((i) => i.x >= C.nasc - 15 && i.x < C.ec && /^\d{2}\/\d{2}\/\d{4}/.test(i.s.trim()));
+  // âncora = data de nascimento (às vezes colada no fim do nome quando o nome é longo)
+  const ancoras = p.items.filter((i) => i.x >= C.nome - 10 && i.x < C.ec && /\d{2}\/\d{2}\/\d{4}/.test(i.s));
   for (const c of ancoras.sort((a, b) => b.y - a.y)) {
     const r = p.items.filter((i) => Math.abs(i.y - c.y) <= 4).sort((a, b) => a.x - b.x);
     const col = (x0: number, x1: number) => clean(r.filter((i) => i.x >= x0 && i.x < x1).map((i) => i.s).join(" "));
-    const cpf = col(0, C.nome).match(/\d{3}\.\d{3}\.\d{3}-\d{2}/)?.[0] || "";
-    let nasc = col(C.nasc - 15, C.ec);
-    let ec = col(C.ec, C.mae);
-    const dm = nasc.match(/(\d{2}\/\d{2}\/\d{4})\s*([A-Z]?)/);
-    if (dm) {
-      nasc = dm[1];
-      if (!ec && dm[2]) ec = dm[2];
-    }
+    const cpf = col(0, C.nome - 10).match(/\d{3}\.\d{3}\.\d{3}-\d{2}/)?.[0] || "";
+    const meio = col(C.nome - 10, C.mae);
+    const dm = meio.match(/^(.*?)\s*(\d{2}\/\d{2}\/\d{4})\s*([A-Z])?\s*([A-Z])?$/);
+    if (!dm) continue;
+    const nome = clean(dm[1]);
+    const nasc = dm[2];
+    const ec = dm[3] || dm[4] || "";
     let mae = col(C.mae, C.valor);
     let reg = "";
     const rm = mae.match(REG_ANS_BENEF_RE);
@@ -253,7 +253,8 @@ function parseBeneficiarios(p: Page, out: Proposta) {
       reg = rm[0];
       mae = clean(mae.replace(rm[0], ""));
     }
-    const nome = col(C.nome, C.nasc - 15);
+    // linha válida de beneficiário tem nº de registro ANS ou valor na própria linha
+    if (!reg && num(col(C.valor, C.car)) == null) continue;
     if (!nome || out.beneficiarios.some((b) => b.nome === nome && b.nascimento === nasc)) continue;
     out.beneficiarios.push({
       cpf, nome, nascimento: nasc, estado_civil: ec, nome_mae: mae, registro_ans: reg,
