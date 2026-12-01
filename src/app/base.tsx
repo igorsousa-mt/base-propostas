@@ -128,7 +128,7 @@ export default function Base() {
         {[
           ["Propostas", data ? data.total.n.toLocaleString("pt-BR") : "…"],
           ["Vidas", data ? data.total.vidas.toLocaleString("pt-BR") : "…"],
-          ["Valor total (mensal)", data ? brl(data.total.valor) : "…"],
+          ["Valor total", data ? brl(data.total.valor) : "…"],
         ].map(([l, v]) => (
           <div key={l} className="bg-white border border-slate-200 rounded-xl px-4 py-3">
             <div className="text-xs text-slate-500">{l}</div>
