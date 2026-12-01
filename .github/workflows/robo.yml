@@ -2,8 +2,9 @@ name: Robô de propostas
 
 on:
   schedule:
-    - cron: "17 9 * * *"   # todo dia 06:17 (Brasília)
-    - cron: "47 21 * * *"  # todo dia 18:47 (Brasília)
+    # horários em UTC (Brasília = UTC-3)
+    - cron: "7 11-23 * * 1-5"   # seg–sex, de hora em hora das 08:07 às 20:07
+    - cron: "7 12,18 * * 0,6"   # sáb/dom 09:07 e 15:07
   workflow_dispatch:
     inputs:
       modo:
@@ -30,6 +31,11 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Cache do navegador
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: pw-${{ hashFiles('package-lock.json') }}
       - run: npx playwright install --with-deps chromium
       - name: Rodar robô
         run: npm run robo
