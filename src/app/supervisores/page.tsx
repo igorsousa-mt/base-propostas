@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { praca as pracaInfo } from "@/lib/pracas";
 
@@ -67,7 +68,7 @@ export default function Supervisores() {
               <p className="text-sm text-white/70">Vincule cada vendedor ao seu supervisor</p>
             </div>
           </div>
-          <a href="/" className="border border-white/25 rounded-lg px-3 py-2 text-sm text-white/90 hover:bg-white/10">← Voltar às propostas</a>
+          <Link href="/" className="border border-white/25 rounded-lg px-3 py-2 text-sm text-white/90 hover:bg-white/10">← Voltar às propostas</Link>
         </div>
       </div>
 

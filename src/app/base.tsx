@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import type { Proposta } from "@/lib/parser";
 import Anexar from "./anexar";
@@ -127,7 +128,7 @@ export default function Base() {
             </div>
           </div>
           <div className="flex gap-2">
-            <a href="/supervisores" className="border border-white/25 rounded-lg px-3 py-2 text-sm text-white/90 hover:bg-white/10">Supervisores</a>
+            <Link href="/supervisores" className="border border-white/25 rounded-lg px-3 py-2 text-sm text-white/90 hover:bg-white/10">Supervisores</Link>
             <button onClick={() => setAnexar(true)} className="bg-laranja hover:bg-laranja-escuro text-white rounded-lg px-4 py-2 text-sm font-medium shadow-lg shadow-black/20">
               + Anexar proposta
             </button>
