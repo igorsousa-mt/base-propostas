@@ -24,11 +24,12 @@ type Row = {
   valor_total: number | null;
   dados: Proposta;
   tem_pdf: boolean;
+  supervisor: string | null;
 };
 type Resp = {
   rows: Row[];
   total: { n: number; vidas: number; valor: number };
-  facets: { pracas: { codigo: string; nome: string }[] | null; vendedores: { nome: string; praca: string }[] | null; status: string[] | null };
+  facets: { pracas: { codigo: string; nome: string }[] | null; vendedores: { nome: string; praca: string }[] | null; status: string[] | null; supervisores: { nome: string; vendedores: string[] }[] | null; planos: { nome: string; qtd: number }[] | null };
   page: number;
   size: number;
   robo: { valor: { contas: number; total: number; salvas: number; erros: number }; atualizado: string } | null;
@@ -64,6 +65,8 @@ export default function Base() {
   const [praca, setPraca] = useState("");
   const [vend, setVend] = useState("");
   const [status, setStatus] = useState("");
+  const [sup, setSup] = useState("");
+  const [plano, setPlano] = useState("");
   const [de, setDe] = useState("");
   const [ate, setAte] = useState("");
   const [page, setPage] = useState(1);
@@ -76,24 +79,27 @@ export default function Base() {
     const t = setTimeout(() => setQDeb(q), 300);
     return () => clearTimeout(t);
   }, [q]);
-  useEffect(() => setPage(1), [qDeb, praca, vend, status, de, ate]);
+  useEffect(() => setPage(1), [qDeb, praca, vend, status, de, ate, sup, plano]);
 
   const carregar = useCallback(async () => {
     setLoad(true);
-    const sp = new URLSearchParams({ q: qDeb, praca, vendedor: vend, status, de, ate, page: String(page), size: "50" });
+    const sp = new URLSearchParams({ q: qDeb, praca, vendedor: vend, status, de, ate, supervisor: sup, plano, page: String(page), size: "50" });
     for (const [k, v] of [...sp.entries()]) if (!v) sp.delete(k);
     const r = await fetch(`/api/propostas?${sp}`);
     if (r.status === 401) return (location.href = "/login");
     setData(await r.json());
     setLoad(false);
-  }, [qDeb, praca, vend, status, de, ate, page]);
+  }, [qDeb, praca, vend, status, de, ate, sup, plano, page]);
   useEffect(() => {
     carregar();
   }, [carregar]);
 
   const vendedores = useMemo(
-    () => [...new Set((data?.facets.vendedores || []).filter((v) => !praca || v.praca === praca).map((v) => v.nome))].sort((a, b) => a.localeCompare(b, "pt-BR")),
-    [data, praca]
+    () => {
+      const doSup = sup && sup !== "__sem__" ? new Set(data?.facets.supervisores?.find((x) => x.nome === sup)?.vendedores || []) : null;
+      return [...new Set((data?.facets.vendedores || []).filter((v) => (!praca || v.praca === praca) && (!doSup || doSup.has(v.nome))).map((v) => v.nome))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+    },
+    [data, praca, sup]
   );
   const pages = data ? Math.max(1, Math.ceil(data.total.n / data.size)) : 1;
 
@@ -121,6 +127,7 @@ export default function Base() {
             </div>
           </div>
           <div className="flex gap-2">
+            <a href="/supervisores" className="border border-white/25 rounded-lg px-3 py-2 text-sm text-white/90 hover:bg-white/10">Supervisores</a>
             <button onClick={() => setAnexar(true)} className="bg-laranja hover:bg-laranja-escuro text-white rounded-lg px-4 py-2 text-sm font-medium shadow-lg shadow-black/20">
               + Anexar proposta
             </button>
@@ -157,7 +164,10 @@ export default function Base() {
         </label>
         <Sel label="Praça" value={praca} onChange={(v) => { setPraca(v); setVend(""); }}
           opts={(data?.facets.pracas || []).map((p) => [p.codigo, `${p.codigo} · ${p.nome}`])} />
+        <Sel label="Supervisor" value={sup} onChange={(v) => { setSup(v); setVend(""); }}
+          opts={[...(data?.facets.supervisores || []).map((x) => [x.nome, x.nome]), ["__sem__", "— Sem supervisor —"]]} />
         <Sel label="Vendedor" value={vend} onChange={setVend} opts={vendedores.map((n) => [n, n])} />
+        <Sel label="Plano" value={plano} onChange={setPlano} opts={(data?.facets.planos || []).map((x) => [x.nome, `${x.nome} (${x.qtd})`])} />
         <Sel label="Status" value={status} onChange={setStatus} opts={(data?.facets.status || []).map((s) => [s, STATUS_TXT[s] || s])} />
         <label><span className="text-xs text-slate-500">De</span>
           <input type="date" value={de} onChange={(e) => setDe(e.target.value)} className="block border border-slate-300 rounded-lg px-2 py-2 text-sm" /></label>
@@ -269,7 +279,7 @@ function Campo({ l, v }: { l: string; v?: string | number | null }) {
   );
 }
 
-export function Detalhe({ r }: { r: Pick<Row, "dados" | "praca_codigo" | "praca_nome" | "status" | "data_vigencia" | "planium_id"> }) {
+export function Detalhe({ r }: { r: Pick<Row, "dados" | "praca_codigo" | "praca_nome" | "status" | "data_vigencia" | "planium_id"> & { supervisor?: string | null } }) {
   const d = r.dados;
   return (
     <div className="space-y-5">
@@ -305,6 +315,7 @@ export function Detalhe({ r }: { r: Pick<Row, "dados" | "praca_codigo" | "praca_
             <Campo l="Status" v={r.status ? STATUS_TXT[r.status] || r.status : null} />
             <Campo l="Vendedor" v={d.vendedor_nome} />
             <Campo l="Cód. vendedor" v={d.vendedor_codigo} />
+            <Campo l="Supervisor" v={r.supervisor} />
             <Campo l="Praça" v={r.praca_codigo ? `${r.praca_codigo} · ${r.praca_nome}` : null} />
             <Campo l="Corretora" v={d.corretora_nome} />
             <Campo l="Total de vidas" v={d.total_vidas} />
