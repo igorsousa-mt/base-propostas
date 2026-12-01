@@ -112,7 +112,10 @@ export default function Anexar({ onClose, onSaved }: { onClose: () => void; onSa
                   </label>
                 ))}
               </div>
-              <div className="text-xs text-slate-500">Praça: {praca(p.praca_codigo).nome} → pasta do Drive “{praca(p.praca_codigo).pasta}”</div>
+              <div className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+                Será salvo no Drive como <b className="font-mono">{nomeArquivo(p)}</b> na pasta <b>BITIX CONTRATOS / {praca(p.praca_codigo).pasta}</b>
+                <span className="text-slate-400"> (padrão: nº da proposta - razão social - mês_ano; o nome original “{file?.name}” não é usado)</span>
+              </div>
               <div className="max-h-[50vh] overflow-y-auto bg-slate-50 rounded-lg p-4 border border-slate-200">
                 <Detalhe r={{ dados: p, praca_codigo: p.praca_codigo, praca_nome: praca(p.praca_codigo).nome, status: null, data_vigencia: null, planium_id: null }} />
               </div>
