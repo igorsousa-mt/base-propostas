@@ -30,6 +30,7 @@ type Resp = {
   facets: { pracas: { codigo: string; nome: string }[] | null; vendedores: { nome: string; praca: string }[] | null; status: string[] | null };
   page: number;
   size: number;
+  robo: { valor: { contas: number; total: number; salvas: number; erros: number }; atualizado: string } | null;
 };
 
 export const brl = (v: number | null | undefined) =>
@@ -100,7 +101,15 @@ export default function Base() {
       <header className="flex flex-wrap items-center gap-3 justify-between mb-5">
         <div>
           <h1 className="text-xl font-semibold">Base de Propostas</h1>
-          <p className="text-sm text-slate-500">Propostas de vendas unificadas — Planium e anexadas manualmente</p>
+          <p className="text-sm text-slate-500">
+            Propostas de vendas unificadas — Planium e anexadas manualmente
+            {data?.robo && (
+              <span className="ml-2 text-xs text-slate-400" title={`${data.robo.valor.contas}/${data.robo.valor.total} acessos OK · ${data.robo.valor.salvas} propostas salvas · ${data.robo.valor.erros} erros`}>
+                · robô atualizou em {new Date(data.robo.atualizado).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}
+                {data.robo.valor.erros > 0 && <span className="text-amber-600"> (com avisos)</span>}
+              </span>
+            )}
+          </p>
         </div>
         <div className="flex gap-2">
           <button onClick={() => setAnexar(true)} className="bg-orange-600 hover:bg-orange-700 text-white rounded-lg px-4 py-2 text-sm font-medium">

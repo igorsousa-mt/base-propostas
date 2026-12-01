@@ -34,7 +34,7 @@ export async function GET(req: Request) {
   const page = Math.max(1, Number(q.get("page") || 1));
   const size = Math.min(200, Math.max(10, Number(q.get("size") || 50)));
 
-  const [rows, tot, facets] = await Promise.all([
+  const [rows, tot, facets, meta] = await Promise.all([
     sql.query(
       `SELECT id, numero_proposta, planium_id, origem, praca_codigo, praca_nome, vendedor_codigo, vendedor_nome, corretora_nome,
           to_char(data_proposta,'YYYY-MM-DD') AS data_proposta, to_char(data_vigencia,'YYYY-MM-DD') AS data_vigencia, status, cnpj,
@@ -52,8 +52,9 @@ export async function GET(req: Request) {
       (SELECT json_agg(json_build_object('codigo', c, 'nome', n) ORDER BY n) FROM (SELECT DISTINCT praca_codigo c, praca_nome n FROM propostas WHERE praca_codigo IS NOT NULL) a) AS pracas,
       (SELECT json_agg(json_build_object('nome', n, 'praca', pc) ORDER BY n) FROM (SELECT DISTINCT vendedor_nome n, praca_codigo pc FROM propostas WHERE vendedor_nome IS NOT NULL AND vendedor_nome <> '') b) AS vendedores,
       (SELECT json_agg(DISTINCT status) FROM propostas WHERE status IS NOT NULL) AS status`,
+    sql`SELECT valor, atualizado FROM meta WHERE chave = 'ultima_execucao'`,
   ]);
-  return NextResponse.json({ rows, total: tot[0], facets: facets[0], page, size });
+  return NextResponse.json({ rows, total: tot[0], facets: facets[0], page, size, robo: meta[0] || null });
 }
 
 // Salvar proposta anexada manualmente (já lida no navegador e com o PDF já no Drive).

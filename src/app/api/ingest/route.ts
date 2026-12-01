@@ -26,5 +26,9 @@ export async function POST(req: Request) {
       WHERE numero_proposta = ${String(s.numero_proposta)} AND status IS DISTINCT FROM ${s.status} RETURNING id`;
     atualizados += r.length;
   }
+  if (body.execucao) {
+    await sql`INSERT INTO meta (chave, valor, atualizado) VALUES ('ultima_execucao', ${JSON.stringify(body.execucao)}, now())
+      ON CONFLICT (chave) DO UPDATE SET valor = EXCLUDED.valor, atualizado = now()`;
+  }
   return NextResponse.json({ ok: true, ids, atualizados, erros });
 }

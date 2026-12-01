@@ -35,6 +35,7 @@ export function ensureSchema() {
     await sql`CREATE INDEX IF NOT EXISTS propostas_data_idx ON propostas (data_proposta DESC)`;
     await sql`CREATE INDEX IF NOT EXISTS propostas_praca_idx ON propostas (praca_codigo)`;
     await sql`CREATE INDEX IF NOT EXISTS propostas_vend_idx ON propostas (vendedor_codigo)`;
+    await sql`CREATE TABLE IF NOT EXISTS meta (chave text PRIMARY KEY, valor jsonb, atualizado timestamptz DEFAULT now())`;
   })().catch((e) => {
     ready = null;
     throw e;

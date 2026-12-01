@@ -335,6 +335,7 @@ async function main() {
     "", `### Avisos de leitura (${resumo.avisos.length})`, ...resumo.avisos.slice(0, 100).map((s) => `- ${s}`),
   ].join("\n");
   console.log(md);
+  await site("/api/ingest", { execucao: { contas: resumo.contas, total: lista.length, salvas: resumo.salvas, erros: resumo.erros.length } }).catch(() => {});
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md + "\n");
   if (resumo.contas === 0) process.exit(1);
 }
