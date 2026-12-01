@@ -2,8 +2,24 @@
 
 @theme inline {
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --color-navy: #0b0b5e;
+  --color-navy-2: #1b1f86;
+  --color-laranja: #ea6a1e;
+  --color-laranja-escuro: #c9530f;
+  --color-amarelo: #f9c33a;
+  --color-creme: #fff8ec;
 }
 
 body {
   font-feature-settings: "tnum" 1;
+  background:
+    radial-gradient(1200px 400px at 100% -10%, rgba(249, 195, 58, 0.10), transparent 60%),
+    #f6f7fb;
+}
+
+.faixa-marca {
+  background:
+    radial-gradient(700px 260px at 92% 0%, rgba(234, 106, 30, 0.35), transparent 60%),
+    radial-gradient(500px 220px at 70% 120%, rgba(249, 195, 58, 0.22), transparent 60%),
+    linear-gradient(120deg, #0b0b5e 0%, #15187a 55%, #1b1f86 100%);
 }

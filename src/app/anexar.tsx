@@ -83,12 +83,12 @@ export default function Anexar({ onClose, onSaved }: { onClose: () => void; onSa
     <div className="fixed inset-0 bg-slate-900/40 z-50 flex items-start justify-center overflow-y-auto py-10" onClick={onClose}>
       <div className="bg-white rounded-xl shadow-xl w-[min(1100px,95vw)]" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between px-5 py-3 border-b border-slate-200">
-          <h2 className="font-semibold">Anexar proposta</h2>
+          <h2 className="font-semibold text-navy flex items-center gap-2">{/* eslint-disable-next-line @next/next/no-img-element */}<img src="/amels-simbolo.svg" alt="" className="h-6 w-6" />Anexar proposta</h2>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-700 text-xl leading-none">×</button>
         </div>
         <div className="p-5 space-y-4">
           {(etapa === "escolher" || etapa === "lendo") && (
-            <label className="block border-2 border-dashed border-slate-300 rounded-xl p-10 text-center cursor-pointer hover:border-orange-400 hover:bg-orange-50/30"
+            <label className="block border-2 border-dashed border-slate-300 rounded-xl p-10 text-center cursor-pointer hover:border-laranja hover:bg-creme"
               onDragOver={(e) => e.preventDefault()}
               onDrop={(e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) ler(f); }}>
               <input type="file" accept="application/pdf" className="hidden" onChange={(e) => e.target.files?.[0] && ler(e.target.files[0])} />
@@ -130,7 +130,7 @@ export default function Anexar({ onClose, onSaved }: { onClose: () => void; onSa
             <button onClick={() => { setP(null); setFile(null); setEtapa("escolher"); }} className="px-4 py-2 text-sm rounded-lg border border-slate-300">Trocar arquivo</button>
           )}
           <button disabled={!p || etapa === "salvando"} onClick={salvar}
-            className="px-4 py-2 text-sm rounded-lg bg-orange-600 hover:bg-orange-700 text-white font-medium disabled:opacity-50">
+            className="px-4 py-2 text-sm rounded-lg bg-laranja hover:bg-laranja-escuro text-white font-medium disabled:opacity-50">
             {etapa === "salvando" ? "Salvando…" : "Salvar na base"}
           </button>
         </div>

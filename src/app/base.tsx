@@ -97,51 +97,62 @@ export default function Base() {
   const pages = data ? Math.max(1, Math.ceil(data.total.n / data.size)) : 1;
 
   return (
-    <main className="max-w-[1400px] mx-auto px-6 py-6">
-      <header className="flex flex-wrap items-center gap-3 justify-between mb-5">
-        <div>
-          <h1 className="text-xl font-semibold">Base de Propostas</h1>
-          <p className="text-sm text-slate-500">
-            Propostas de vendas unificadas — Planium e anexadas manualmente
-            {data?.robo && (
-              <span className="ml-2 text-xs text-slate-400" title={`${data.robo.valor.contas}/${data.robo.valor.total} acessos OK · ${data.robo.valor.salvas} propostas salvas · ${data.robo.valor.erros} erros`}>
-                · robô atualizou em {new Date(data.robo.atualizado).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}
-                {data.robo.valor.erros > 0 && <span className="text-amber-600"> (com avisos)</span>}
-              </span>
-            )}
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <button onClick={() => setAnexar(true)} className="bg-orange-600 hover:bg-orange-700 text-white rounded-lg px-4 py-2 text-sm font-medium">
-            + Anexar proposta
-          </button>
-          <button
-            onClick={async () => { await fetch("/api/login", { method: "DELETE" }); location.href = "/login"; }}
-            className="border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-600 hover:bg-white"
-          >
-            Sair
-          </button>
-        </div>
-      </header>
-
-      <section className="grid grid-cols-3 gap-3 mb-4">
+    <>
+    <div className="faixa-marca text-white">
+      <div className="max-w-[1400px] mx-auto px-6 pt-6 pb-20">
+        <header className="flex flex-wrap items-center gap-4 justify-between">
+          <div className="flex items-center gap-5">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/amels-logo-branca.svg" alt="Amel's Conceito" className="h-14 w-auto" />
+            <div className="hidden sm:block h-10 w-px bg-white/20" />
+            <div>
+              <h1 className="text-xl font-semibold tracking-tight">Base de Propostas</h1>
+              <p className="text-sm text-white/70">
+                Planium e propostas anexadas
+                {data?.robo && (
+                  <span className="ml-2 text-xs text-white/60" title={`${data.robo.valor.contas}/${data.robo.valor.total} acessos OK · ${data.robo.valor.salvas} propostas salvas · ${data.robo.valor.erros} erros`}>
+                    · <span className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 align-middle mr-1" />
+                    robô atualizou em {new Date(data.robo.atualizado).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}
+                    {data.robo.valor.erros > 0 && <span className="text-amarelo"> (com avisos)</span>}
+                  </span>
+                )}
+              </p>
+            </div>
+          </div>
+          <div className="flex gap-2">
+            <button onClick={() => setAnexar(true)} className="bg-laranja hover:bg-laranja-escuro text-white rounded-lg px-4 py-2 text-sm font-medium shadow-lg shadow-black/20">
+              + Anexar proposta
+            </button>
+            <button
+              onClick={async () => { await fetch("/api/login", { method: "DELETE" }); location.href = "/login"; }}
+              className="border border-white/25 rounded-lg px-3 py-2 text-sm text-white/80 hover:bg-white/10"
+            >
+              Sair
+            </button>
+          </div>
+        </header>
+      </div>
+    </div>
+    <main className="max-w-[1400px] mx-auto px-6 -mt-14 pb-10">
+      <section className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-4">
         {[
-          ["Propostas", data ? data.total.n.toLocaleString("pt-BR") : "…"],
-          ["Vidas", data ? data.total.vidas.toLocaleString("pt-BR") : "…"],
-          ["Valor total", data ? brl(data.total.valor) : "…"],
-        ].map(([l, v]) => (
-          <div key={l} className="bg-white border border-slate-200 rounded-xl px-4 py-3">
-            <div className="text-xs text-slate-500">{l}</div>
-            <div className="text-lg font-semibold">{v}</div>
+          ["Propostas", data ? data.total.n.toLocaleString("pt-BR") : "…", "bg-navy"],
+          ["Vidas", data ? data.total.vidas.toLocaleString("pt-BR") : "…", "bg-amarelo"],
+          ["Valor total", data ? brl(data.total.valor) : "…", "bg-laranja"],
+        ].map(([l, v, cor]) => (
+          <div key={l} className="relative overflow-hidden bg-white rounded-2xl px-5 py-4 shadow-sm ring-1 ring-slate-200/70">
+            <div className={`absolute left-0 top-0 bottom-0 w-1.5 ${cor}`} />
+            <div className="text-xs font-medium uppercase tracking-wide text-slate-500">{l}</div>
+            <div className="text-2xl font-semibold text-navy mt-1">{v}</div>
           </div>
         ))}
       </section>
 
-      <section className="bg-white border border-slate-200 rounded-xl p-3 mb-4 flex flex-wrap gap-2 items-end">
+      <section className="bg-white rounded-2xl shadow-sm ring-1 ring-slate-200/70 p-4 mb-4 flex flex-wrap gap-3 items-end">
         <label className="flex-1 min-w-64">
           <span className="text-xs text-slate-500">Buscar</span>
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Empresa, titular, beneficiário, CPF, CNPJ, nº da proposta, vendedor…"
-            className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500" />
+            className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-laranja" />
         </label>
         <Sel label="Praça" value={praca} onChange={(v) => { setPraca(v); setVend(""); }}
           opts={(data?.facets.pracas || []).map((p) => [p.codigo, `${p.codigo} · ${p.nome}`])} />
@@ -153,9 +164,9 @@ export default function Base() {
           <input type="date" value={ate} onChange={(e) => setAte(e.target.value)} className="block border border-slate-300 rounded-lg px-2 py-2 text-sm" /></label>
       </section>
 
-      <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+      <section className="bg-white rounded-2xl shadow-sm ring-1 ring-slate-200/70 overflow-hidden">
         <table className="w-full text-sm">
-          <thead className="bg-slate-50 text-slate-500 text-xs uppercase tracking-wide">
+          <thead className="bg-navy text-white/80 text-[11px] uppercase tracking-wider">
             <tr>
               <th className="text-left px-3 py-2 w-8"></th>
               <th className="text-left px-3 py-2">Titular / Empresa</th>
@@ -180,10 +191,10 @@ export default function Base() {
             {data?.rows.map((r) => (
               <Fragment key={r.id}>
                 <tr onClick={() => setAberto(aberto === r.id ? null : r.id)}
-                  className={`border-t border-slate-100 cursor-pointer hover:bg-orange-50/40 ${aberto === r.id ? "bg-orange-50/60" : ""} ${load ? "opacity-60" : ""}`}>
+                  className={`border-t border-slate-100 cursor-pointer hover:bg-creme ${aberto === r.id ? "bg-creme" : ""} ${load ? "opacity-60" : ""}`}>
                   <td className="px-3 py-2 text-slate-400">{aberto === r.id ? "▾" : "▸"}</td>
                   <td className="px-3 py-2">
-                    <div className="font-medium">{r.titular || "—"}</div>
+                    <div className="font-semibold text-navy">{r.titular || "—"}</div>
                     <div className="text-xs text-slate-500">{r.razao_social} · {fmtCNPJ(r.cnpj)}</div>
                   </td>
                   <td className="px-3 py-2 font-mono text-xs">
@@ -191,10 +202,10 @@ export default function Base() {
                     {r.origem !== "planium" && <span className="ml-1 text-[10px] px-1 rounded bg-sky-50 text-sky-700 ring-1 ring-sky-200">anexada</span>}
                   </td>
                   <td className="px-3 py-2">{dataBR(r.data_proposta)}</td>
-                  <td className="px-3 py-2 text-xs max-w-56 truncate" title={r.dados.planos.map((p) => p.nome).join(" + ")}>
-                    {r.dados.planos.filter((p) => p.tipo === "SAUDE").map((p) => p.nome).join(" + ") || "—"}
+                  <td className="px-3 py-2 text-xs max-w-64" title={r.dados.planos.map((p) => p.nome).join(" + ")}>
+                    <div className="leading-snug">{r.dados.planos.filter((p) => p.tipo === "SAUDE").map((p) => p.nome).join(" + ") || "—"}</div>
                     {(r.dados.assistenciais.length > 0 || r.dados.planos.some((p) => p.tipo === "ODONTO")) && (
-                      <span className="ml-1 text-[10px] px-1 rounded bg-violet-50 text-violet-700 ring-1 ring-violet-200">+odonto</span>
+                      <span className="inline-block mt-1 text-[10px] font-medium px-1.5 py-0.5 rounded bg-amarelo/20 text-laranja-escuro ring-1 ring-amarelo/50">+ odonto</span>
                     )}
                   </td>
                   <td className="px-3 py-2 text-xs">{r.praca_codigo} <span className="text-slate-500">{r.praca_nome}</span></td>
@@ -204,7 +215,7 @@ export default function Base() {
                   <td className="px-3 py-2"><Badge s={r.status} /></td>
                   <td className="px-3 py-2 text-center" onClick={(e) => e.stopPropagation()}>
                     {r.tem_pdf ? (
-                      <a href={`/api/pdf/${r.id}`} target="_blank" title="Baixar PDF" className="inline-flex items-center justify-center w-8 h-8 rounded-lg hover:bg-orange-100 text-orange-700">⬇</a>
+                      <a href={`/api/pdf/${r.id}`} target="_blank" title="Baixar PDF" className="inline-flex items-center justify-center w-8 h-8 rounded-lg hover:bg-laranja/10 text-laranja">⬇</a>
                     ) : <span className="text-slate-300" title="PDF ainda não está no Drive">—</span>}
                   </td>
                 </tr>
@@ -229,6 +240,7 @@ export default function Base() {
 
       {anexar && <Anexar onClose={() => setAnexar(false)} onSaved={() => { setAnexar(false); carregar(); }} />}
     </main>
+    </>
   );
 }
 
@@ -258,8 +270,8 @@ export function Detalhe({ r }: { r: Pick<Row, "dados" | "praca_codigo" | "praca_
   return (
     <div className="space-y-5">
       <div className="grid md:grid-cols-3 gap-5">
-        <div className="bg-white rounded-lg border border-slate-200 p-4 md:col-span-2">
-          <h3 className="font-semibold text-sm mb-3">Empresa contratante</h3>
+        <div className="bg-white rounded-xl ring-1 ring-slate-200 p-4 md:col-span-2">
+          <h3 className="font-semibold text-sm mb-3 text-navy">Empresa contratante</h3>
           <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
             <Campo l="Razão social" v={d.razao_social} />
             <Campo l="CNPJ" v={fmtCNPJ(d.cnpj)} />
@@ -271,7 +283,7 @@ export function Detalhe({ r }: { r: Pick<Row, "dados" | "praca_codigo" | "praca_
             <Campo l="CEP" v={d.cep} />
             <Campo l="Telefone" v={d.telefone_empresa} />
           </div>
-          <h3 className="font-semibold text-sm mt-5 mb-3">Responsável</h3>
+          <h3 className="font-semibold text-sm mt-5 mb-3 text-navy">Responsável</h3>
           <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
             <Campo l="Nome" v={d.responsavel_nome} />
             <Campo l="CPF" v={d.responsavel_cpf} />
@@ -280,8 +292,8 @@ export function Detalhe({ r }: { r: Pick<Row, "dados" | "praca_codigo" | "praca_
             <Campo l="E-mail" v={d.responsavel_email} />
           </div>
         </div>
-        <div className="bg-white rounded-lg border border-slate-200 p-4">
-          <h3 className="font-semibold text-sm mb-3">Venda</h3>
+        <div className="bg-white rounded-xl ring-1 ring-slate-200 p-4">
+          <h3 className="font-semibold text-sm mb-3 text-navy">Venda</h3>
           <div className="grid grid-cols-2 gap-3">
             <Campo l="Nº proposta" v={d.numero_proposta} />
             <Campo l="Data" v={dataBR(d.data_proposta)} />
@@ -297,8 +309,8 @@ export function Detalhe({ r }: { r: Pick<Row, "dados" | "praca_codigo" | "praca_
         </div>
       </div>
 
-      <div className="bg-white rounded-lg border border-slate-200 p-4">
-        <h3 className="font-semibold text-sm mb-3">Planos</h3>
+      <div className="bg-white rounded-xl ring-1 ring-slate-200 p-4">
+        <h3 className="font-semibold text-sm mb-3 text-navy">Planos</h3>
         <table className="w-full text-sm">
           <thead className="text-xs text-slate-500"><tr>
             {["Tipo", "Nome do plano", "Reg. ANS", "Segmentação", "Coparticipação", "Acomodação", "Abrangência", "Vidas", "Valor"].map((h) => (
@@ -323,7 +335,7 @@ export function Detalhe({ r }: { r: Pick<Row, "dados" | "praca_codigo" | "praca_
         {d.assistenciais.length > 0 && (
           <div className="mt-4 flex flex-wrap gap-2">
             {d.assistenciais.map((a, i) => (
-              <div key={i} className="text-xs rounded-lg bg-violet-50 ring-1 ring-violet-200 text-violet-900 px-3 py-2">
+              <div key={i} className="text-xs rounded-lg bg-amarelo/15 ring-1 ring-amarelo/50 text-navy px-3 py-2">
                 <b>Assistencial {a.tipo.toLowerCase()}:</b> {a.nome} · Reg. {a.registro} · {a.abrangencia}
               </div>
             ))}
@@ -331,8 +343,8 @@ export function Detalhe({ r }: { r: Pick<Row, "dados" | "praca_codigo" | "praca_
         )}
       </div>
 
-      <div className="bg-white rounded-lg border border-slate-200 p-4">
-        <h3 className="font-semibold text-sm mb-3">Beneficiários ({d.beneficiarios.length})</h3>
+      <div className="bg-white rounded-xl ring-1 ring-slate-200 p-4">
+        <h3 className="font-semibold text-sm mb-3 text-navy">Beneficiários ({d.beneficiarios.length})</h3>
         <table className="w-full text-sm">
           <thead className="text-xs text-slate-500"><tr>
             {["CPF", "Nome", "Data de nasc.", "Est. civil", "Nome da mãe", "Valor", "Aprov. carência"].map((h) => (
