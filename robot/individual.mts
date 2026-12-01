@@ -120,7 +120,11 @@ log(`${existentes.size} orçamentos já na base · período ${INICIO} a ${FIM} �
 let restantes = LIMITE;
 const browser = await chromium.launch();
 try {
-  for (const p of pracas) {
+  const fila = [...pracas];
+  const CONC = Number(process.env.CONCORRENCIA || 4); // praças em paralelo (cada uma com o seu login)
+  await Promise.all(Array.from({ length: Math.min(CONC, fila.length) }, async () => {
+  while (fila.length) {
+    const p = fila.shift()!;
     const ctx = await browser.newContext({ locale: "pt-BR", timezoneId: "America/Sao_Paulo", viewport: { width: 1400, height: 900 } });
     const page = await ctx.newPage();
     const lote: unknown[] = [];
@@ -136,6 +140,7 @@ try {
       const lista = await listar(page);
       const novos = lista.filter((l) => !existentes.has(l.orcamento)).slice(0, Math.max(0, restantes));
       restantes -= novos.length;
+      novos.forEach((l) => existentes.add(l.orcamento)); // reserva: outra praça não pega o mesmo
       log(`[${p.codigo}] ${lista.length} PROCESSADO no período · ${novos.length} novos`);
       resumo.pracas.push(`${p.codigo}: ${lista.length} processados, ${novos.length} novos`);
       for (const l of novos) {
@@ -177,6 +182,7 @@ try {
       await ctx.close();
     }
   }
+  }));
 } finally {
   await browser.close();
 }
