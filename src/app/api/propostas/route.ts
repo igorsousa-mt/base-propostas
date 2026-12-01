@@ -67,7 +67,8 @@ export async function POST(req: Request) {
   const body = (await req.json()) as Ingest;
   if (!body?.dados?.numero_proposta) return NextResponse.json({ error: "Número da proposta é obrigatório" }, { status: 400 });
   await ensureSchema();
-  const [exist] = await sql`SELECT id, origem FROM propostas WHERE numero_proposta = ${body.dados.numero_proposta}`;
-  const id = await upsertProposta({ ...body, origem: exist?.origem === "planium" ? "planium" : "manual" });
-  return NextResponse.json({ ok: true, id, jaExistia: !!exist });
+  const [exist] = await sql`SELECT id FROM propostas WHERE numero_proposta = ${body.dados.numero_proposta}`;
+  if (exist) return NextResponse.json({ error: `A proposta ${body.dados.numero_proposta} já está na base — não foi adicionada para evitar duplicidade.` }, { status: 409 });
+  const id = await upsertProposta({ ...body, origem: "manual" });
+  return NextResponse.json({ ok: true, id });
 }

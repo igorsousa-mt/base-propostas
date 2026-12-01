@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { extractPages, parseProposta, type Proposta } from "@/lib/parser";
 import { praca } from "@/lib/pracas";
 import { Detalhe } from "./base";
@@ -26,6 +26,20 @@ export default function Anexar({ onClose, onSaved }: { onClose: () => void; onSa
   const [p, setP] = useState<Proposta | null>(null);
   const [etapa, setEtapa] = useState<"escolher" | "lendo" | "revisar" | "salvando">("escolher");
   const [erro, setErro] = useState("");
+  type Dup = { id: number; numero_proposta: string; titular: string | null; razao_social: string | null; origem: string; data: string | null; praca_codigo: string | null };
+  const [dup, setDup] = useState<Dup | null>(null);
+  const [checando, setChecando] = useState(false);
+  const numero = p?.numero_proposta || "";
+  useEffect(() => {
+    if (!numero) { setDup(null); return; }
+    setChecando(true);
+    const t = setTimeout(async () => {
+      const r = await fetch(`/api/propostas/existe?numero=${encodeURIComponent(numero)}`).then((x) => x.json()).catch(() => ({ existe: false }));
+      setDup(r.existe ? r.proposta : null);
+      setChecando(false);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [numero]);
 
   async function ler(f: File) {
     setFile(f);
@@ -47,6 +61,7 @@ export default function Anexar({ onClose, onSaved }: { onClose: () => void; onSa
   async function salvar() {
     if (!p || !file) return;
     if (!p.numero_proposta) return setErro("Informe o número da proposta.");
+    if (dup) return setErro(`A proposta ${dup.numero_proposta} já está na base.`);
     setEtapa("salvando");
     setErro("");
     try {
@@ -113,6 +128,14 @@ export default function Anexar({ onClose, onSaved }: { onClose: () => void; onSa
                   </label>
                 ))}
               </div>
+              {dup && (
+                <div className="rounded-lg bg-red-50 ring-1 ring-red-200 text-red-800 px-4 py-3 text-sm">
+                  <b>Esta proposta já está na base</b> — não é possível adicionar de novo para evitar duplicidade.
+                  <div className="text-xs mt-1 text-red-700">
+                    Nº {dup.numero_proposta} · {dup.titular || dup.razao_social} · {dup.data || "sem data"} · praça {dup.praca_codigo || "—"} · {dup.origem === "planium" ? "veio da Planium" : "anexada manualmente"}
+                  </div>
+                </div>
+              )}
               <div className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
                 Será salvo no Drive como <b className="font-mono">{nomeArquivo(p)}</b> na pasta <b>BITIX CONTRATOS / {praca(p.praca_codigo).pasta}</b>
                 <span className="text-slate-400"> (padrão: nº da proposta - razão social - mês_ano; o nome original “{file?.name}” não é usado)</span>
@@ -129,7 +152,7 @@ export default function Anexar({ onClose, onSaved }: { onClose: () => void; onSa
           {p && (
             <button onClick={() => { setP(null); setFile(null); setEtapa("escolher"); }} className="px-4 py-2 text-sm rounded-lg border border-slate-300">Trocar arquivo</button>
           )}
-          <button disabled={!p || etapa === "salvando"} onClick={salvar}
+          <button disabled={!p || etapa === "salvando" || !!dup || checando} onClick={salvar}
             className="px-4 py-2 text-sm rounded-lg bg-laranja hover:bg-laranja-escuro text-white font-medium disabled:opacity-50">
             {etapa === "salvando" ? "Salvando…" : "Salvar na base"}
           </button>
