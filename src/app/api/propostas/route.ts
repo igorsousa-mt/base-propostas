@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { ensureSchema, sql, upsertProposta, type Ingest } from "@/lib/db";
+import { praca } from "@/lib/pracas";
 
 // Lista com busca/filtros/paginação.
 export async function GET(req: Request) {
@@ -54,7 +55,11 @@ export async function GET(req: Request) {
       (SELECT json_agg(DISTINCT status) FROM propostas WHERE status IS NOT NULL) AS status`,
     sql`SELECT valor, atualizado FROM meta WHERE chave = 'ultima_execucao'`,
   ]);
-  return NextResponse.json({ rows, total: tot[0], facets: facets[0], page, size, robo: meta[0] || null });
+  // nome da praça sempre pelo cadastro atual (pracas.ts), mesmo para propostas antigas
+  for (const r of rows) r.praca_nome = praca(r.praca_codigo).nome;
+  const f = facets[0];
+  if (f?.pracas) f.pracas = [...new Map((f.pracas as { codigo: string }[]).map((x) => [x.codigo, { codigo: x.codigo, nome: praca(x.codigo).nome }])).values()];
+  return NextResponse.json({ rows, total: tot[0], facets: f, page, size, robo: meta[0] || null });
 }
 
 // Salvar proposta anexada manualmente (já lida no navegador e com o PDF já no Drive).
