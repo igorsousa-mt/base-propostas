@@ -73,6 +73,7 @@ export async function upsertProposta(i: Ingest) {
       ${i.drive_file_id ?? null}, ${i.drive_url ?? null}, ${i.arquivo_nome ?? null})
     ON CONFLICT (numero_proposta) DO UPDATE SET
       planium_id = COALESCE(EXCLUDED.planium_id, propostas.planium_id),
+      origem = CASE WHEN EXCLUDED.planium_id IS NOT NULL THEN 'planium' ELSE propostas.origem END,
       praca_codigo = EXCLUDED.praca_codigo, praca_nome = EXCLUDED.praca_nome,
       vendedor_codigo = EXCLUDED.vendedor_codigo, vendedor_nome = EXCLUDED.vendedor_nome,
       corretora_nome = EXCLUDED.corretora_nome,
