@@ -5,7 +5,7 @@ export const PRACAS: Record<string, { nome: string; pasta: string }> = {
   "9876": { nome: "FORTALEZA", pasta: "FORTALEZA" },
   "9050": { nome: "FORTALEZA", pasta: "FORTALEZA" },
   "1061": { nome: "JUAZEIRO", pasta: "JUAZEIRO" },
-  "9172": { nome: "JUAZEIRO", pasta: "JUAZEIRO" },
+  "9172": { nome: "PLENITUDE", pasta: "PLENITUDE" },
   "2762": { nome: "BELÉM", pasta: "BELEM" },
   "2765": { nome: "SÃO LUÍS", pasta: "SÃO LUIS" },
   "7452": { nome: "RECIFE", pasta: "RECIFE" },

@@ -288,7 +288,8 @@ async function main() {
             if (d) resumo.jaNoDrive++;
             else {
               const nome = nomeArquivo(p, pp);
-              const pasta = praca(c.filial).pasta !== "OUTRAS" ? praca(c.filial).pasta : praca(p.praca_codigo).pasta;
+              // pasta = praça impressa na proposta (se não reconhecida, usa a do acesso)
+              const pasta = praca(p.praca_codigo).pasta !== "OUTRAS" ? praca(p.praca_codigo).pasta : praca(c.filial).pasta;
               const up = await drive({ action: "upload", pasta, nome, numero: p.numero_proposta, base64: Buffer.from(buf).toString("base64") });
               d = { id: up.id, url: up.url, nome, pasta };
               noDrive.set(p.numero_proposta, d);
