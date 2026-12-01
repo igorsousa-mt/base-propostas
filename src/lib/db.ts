@@ -35,6 +35,26 @@ export function ensureSchema() {
     await sql`CREATE INDEX IF NOT EXISTS propostas_data_idx ON propostas (data_proposta DESC)`;
     await sql`CREATE INDEX IF NOT EXISTS propostas_praca_idx ON propostas (praca_codigo)`;
     await sql`CREATE INDEX IF NOT EXISTS propostas_vend_idx ON propostas (vendedor_codigo)`;
+    await sql`CREATE TABLE IF NOT EXISTS individuais (
+      orcamento text PRIMARY KEY,
+      praca_codigo text,
+      vendedor_codigo text,
+      vendedor_nome text,
+      tipo_contratante text,
+      contratante text,
+      status text,
+      data_status date,
+      data_envio date,
+      vencimento text,
+      vigencia text,
+      plano text,
+      vidas int,
+      valor_total numeric(12,2),
+      dados jsonb NOT NULL,
+      created_at timestamptz DEFAULT now(),
+      updated_at timestamptz DEFAULT now()
+    )`;
+    await sql`CREATE INDEX IF NOT EXISTS individuais_data_idx ON individuais (data_status DESC)`;
     await sql`CREATE TABLE IF NOT EXISTS vendedor_supervisor (vendedor_nome text PRIMARY KEY, supervisor text NOT NULL, atualizado timestamptz DEFAULT now())`;
     await sql`CREATE TABLE IF NOT EXISTS meta (chave text PRIMARY KEY, valor jsonb, atualizado timestamptz DEFAULT now())`;
   })().catch((e) => {

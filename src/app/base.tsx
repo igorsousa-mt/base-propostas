@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import type { Proposta } from "@/lib/parser";
 import Anexar from "./anexar";
@@ -114,6 +115,7 @@ export default function Base() {
             <div className="hidden sm:block h-10 w-px bg-white/20" />
             <div>
               <h1 className="text-xl font-semibold tracking-tight">Base de Propostas</h1>
+              <Abas atual="pim" />
               <p className="text-sm text-white/70">
                 Planium e propostas anexadas
                 {data?.robo && (
@@ -257,7 +259,7 @@ export default function Base() {
   );
 }
 
-function Sel({ label, value, onChange, opts }: { label: string; value: string; onChange: (v: string) => void; opts: string[][] }) {
+export function Sel({ label, value, onChange, opts }: { label: string; value: string; onChange: (v: string) => void; opts: string[][] }) {
   return (
     <label>
       <span className="text-xs text-slate-500">{label}</span>
@@ -269,7 +271,7 @@ function Sel({ label, value, onChange, opts }: { label: string; value: string; o
   );
 }
 
-function Campo({ l, v }: { l: string; v?: string | number | null }) {
+export function Campo({ l, v }: { l: string; v?: string | number | null }) {
   return (
     <div>
       <div className="text-[11px] uppercase tracking-wide text-slate-400">{l}</div>
@@ -393,3 +395,13 @@ const abrang = (s: string) => {
   const t = (s || "").replace(/\s/g, "").toUpperCase();
   return { "G.M": "Grupo de municípios", GM: "Grupo de municípios", "G.E": "Grupo de estados", E: "Estadual", N: "Nacional", M: "Municipal" }[t] || s || "—";
 };
+
+export function Abas({ atual }: { atual: "pim" | "individual" }) {
+  const a = (k: string) => `px-3 py-1 rounded-full text-xs font-medium ${atual === k ? "bg-white text-navy" : "text-white/80 hover:bg-white/10"}`;
+  return (
+    <nav className="flex gap-1 mt-1.5 mb-1">
+      <Link href="/" className={a("pim")}>PIM · Empresas</Link>
+      <Link href="/individual" className={a("individual")}>Individual</Link>
+    </nav>
+  );
+}

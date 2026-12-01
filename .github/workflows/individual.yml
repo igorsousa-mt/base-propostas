@@ -1,0 +1,55 @@
+name: Robô de planos individuais
+
+on:
+  # o despertador da Vercel (/api/cron/robo?robo=individual) dispara nos minutos :35;
+  # o agendamento abaixo é reserva (o horário evita coincidir com o robô de orçamentos do painel, que roda nos :05)
+  schedule:
+    - cron: "35 11-23 * * 1-6"
+  workflow_dispatch:
+    inputs:
+      meses:
+        description: "Quantos meses para trás (padrão 3)"
+        default: "3"
+      limite:
+        description: "Máximo de orçamentos abertos nesta execução (vazio = sem limite)"
+        default: ""
+      pracas:
+        description: "Só estas praças (ex.: 0241,194A) — vazio = todas"
+        default: ""
+
+concurrency:
+  group: individual
+  cancel-in-progress: false
+
+jobs:
+  robo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Cache do navegador
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: pw-${{ hashFiles('package-lock.json') }}
+      - run: npx playwright install --with-deps chromium
+      - run: npx tsx robot/individual.mts
+        env:
+          HAPVIDA_PRACAS: ${{ secrets.HAPVIDA_PRACAS }}
+          SITE_URL: ${{ secrets.SITE_URL }}
+          INGEST_TOKEN: ${{ secrets.INGEST_TOKEN }}
+          MESES: ${{ inputs.meses || '3' }}
+          LIMITE: ${{ inputs.limite }}
+          PRACAS: ${{ inputs.pracas }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: prints-erro-individual
+          path: erro-ind-*.png
+          if-no-files-found: ignore
+          retention-days: 3
