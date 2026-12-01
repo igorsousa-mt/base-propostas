@@ -254,7 +254,7 @@ function parseBeneficiarios(p: Page, out: Proposta) {
       mae = clean(mae.replace(rm[0], ""));
     }
     const nome = col(C.nome, C.nasc - 15);
-    if (!nome) continue;
+    if (!nome || out.beneficiarios.some((b) => b.nome === nome && b.nascimento === nasc)) continue;
     out.beneficiarios.push({
       cpf, nome, nascimento: nasc, estado_civil: ec, nome_mae: mae, registro_ans: reg,
       valor: num(col(C.valor, C.car)),
@@ -308,7 +308,8 @@ export function parseProposta(pages: Page[]): Proposta {
 
   for (const p of pages) {
     const t = pageText(p);
-    if (/BENEFICI[ÁA]RIOS\(AS\) COM TERMO/i.test(t)) parseBeneficiarios(p, out);
+    // página de beneficiários: paisagem, com nº de registro ANS por linha (modelos GNDI, Hapvida e Super Simples)
+    if (/BENEFICI[ÁA]RIOS\(AS\) COM TERMO/i.test(t) || (p.w > p.h && p.items.some((i) => i.x > p.w * 0.7 && REG_ANS_BENEF_RE.test(i.s)))) parseBeneficiarios(p, out);
     if (/CONDI[ÇC][ÕO]ES DO PRODUTO DE ASSIST[ÊE]NCIA/i.test(t) && /CARACTER[ÍI]STICAS DO PRODUTO/i.test(t)) parseAssistencial(p, out);
   }
   if (!out.numero_proposta) {

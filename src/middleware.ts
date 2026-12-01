@@ -4,8 +4,9 @@ import { COOKIE, sessionValue } from "@/lib/auth";
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
   if (pathname.startsWith("/login") || pathname.startsWith("/api/login")) return NextResponse.next();
-  // rotas do robô autenticam por token próprio
-  if (req.headers.get("authorization")?.startsWith("Bearer ")) return NextResponse.next();
+  // robô: token próprio
+  const tk = process.env.INGEST_TOKEN;
+  if (tk && req.headers.get("authorization") === `Bearer ${tk}`) return NextResponse.next();
   const ok = req.cookies.get(COOKIE)?.value === (await sessionValue());
   if (ok) return NextResponse.next();
   if (pathname.startsWith("/api/")) return NextResponse.json({ error: "não autenticado" }, { status: 401 });
