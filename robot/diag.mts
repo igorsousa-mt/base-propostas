@@ -30,6 +30,12 @@ page.on("requestfinished", async (req) => {
   let rb: unknown = null;
   try { rb = await res?.json(); } catch { rb = `nao-json (${(await res?.text().catch(() => ""))?.length})`; }
   const hdr = Object.keys(await req.allHeaders()).filter((h) => !/^(sec-|accept|user-agent|referer|origin|content-length|connection|host)/i.test(h));
+  if (/login\.api/.test(u.pathname)) {
+    const r = (rb as { result?: Record<string, unknown> }) || {};
+    console.log("LOGIN result keys:", JSON.stringify(Object.keys(r.result || {})), "top keys:", JSON.stringify(Object.keys(rb as object || {})), "resp headers:", JSON.stringify(Object.keys((await res?.allHeaders()) || {})));
+    const sess = await page.evaluate(() => sessionStorage.bitix_session || "").catch(() => "");
+    console.log("token aparece em result? ", Object.entries(r.result || {}).filter(([, v]) => typeof v === "string" && (v as string).length > 100).map(([k, v]) => `${k}:${(v as string).length}`), "sess len agora:", sess.length);
+  }
   console.log(JSON.stringify({ quando: page.url().replace(/[?#].*/, ""), metodo: req.method(), url: `${u.host}${u.pathname}`, query: [...u.searchParams.keys()], headers: hdr, corpo: forma(body), status: res?.status(), resposta: forma(rb) }));
 });
 await page.goto("https://gndi.planium.io/web/login/?tipo=admin");
@@ -51,6 +57,8 @@ await page.evaluate(() => {
   inj.get("$rootScope").$applyAsync();
 });
 await page.waitForTimeout(25000);
+const cand = await page.evaluate(() => { const s = sessionStorage.bitix_session; const ld = JSON.parse(sessionStorage.login_data || "{}"); return { igualAlgumCampo: Object.entries(ld).filter(([, v]) => v === s).map(([k]) => k), pareceJWT: /^ey/.test(s), pontos: s.split(".").length }; });
+console.log("sessao:", JSON.stringify(cand));
 const ss = await page.evaluate(() => Object.fromEntries(Object.keys(sessionStorage).map((k) => [k, sessionStorage[k].length])));
 console.log("sessionStorage (tamanhos):", JSON.stringify(ss));
 await browser.close();
