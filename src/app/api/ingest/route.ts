@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { isRobot } from "@/lib/auth";
 import { ensureSchema, sql, upsertProposta, type Ingest } from "@/lib/db";
-import { praca } from "@/lib/pracas";
 
 export const maxDuration = 60;
 
@@ -22,13 +21,22 @@ export async function POST(req: Request) {
   }
   let atualizados = 0;
   for (const s of body.status || []) {
-    const pc = s.praca_codigo ?? null;
-    const pn = pc ? praca(pc).nome : null;
     const r = await sql`UPDATE propostas SET status = ${s.status}, planium_id = COALESCE(planium_id, ${s.planium_id ?? null}),
-      data_vigencia = COALESCE(${s.data_vigencia ?? null}::date, data_vigencia),
-      praca_codigo = COALESCE(${pc}, praca_codigo), praca_nome = COALESCE(${pn}, praca_nome), updated_at = now()
+      data_vigencia = COALESCE(${s.data_vigencia ?? null}::date, data_vigencia), updated_at = now()
       WHERE (numero_proposta = ${String(s.numero_proposta)} OR planium_id = ${s.planium_id ?? null})
-        AND (status IS DISTINCT FROM ${s.status} OR (${pc}::text IS NOT NULL AND praca_codigo IS DISTINCT FROM ${pc}))
+        AND status IS DISTINCT FROM ${s.status}
+      RETURNING id`;
+    atualizados += r.length;
+  }
+  // praça sempre a do PDF (corrige registros antigos gravados com a filial do acesso)
+  if (body.corrigirPracas) {
+    // praca_codigo_pdf existe nos registros gravados enquanto valia a regra antiga (filial do acesso)
+    const r = await sql`UPDATE propostas SET
+        praca_codigo = COALESCE(NULLIF(dados->>'praca_codigo_pdf', ''), dados->>'praca_codigo'),
+        dados = jsonb_set(dados - 'praca_codigo_pdf', '{praca_codigo}', to_jsonb(COALESCE(NULLIF(dados->>'praca_codigo_pdf', ''), dados->>'praca_codigo'))),
+        updated_at = now()
+      WHERE COALESCE(NULLIF(dados->>'praca_codigo_pdf', ''), dados->>'praca_codigo', '') <> ''
+        AND (dados ? 'praca_codigo_pdf' OR praca_codigo IS DISTINCT FROM dados->>'praca_codigo')
       RETURNING id`;
     atualizados += r.length;
   }

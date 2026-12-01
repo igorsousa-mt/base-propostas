@@ -301,7 +301,7 @@ export function Detalhe({ r }: { r: Pick<Row, "dados" | "praca_codigo" | "praca_
             <Campo l="Status" v={r.status ? STATUS_TXT[r.status] || r.status : null} />
             <Campo l="Vendedor" v={d.vendedor_nome} />
             <Campo l="Cód. vendedor" v={d.vendedor_codigo} />
-            <Campo l="Praça" v={r.praca_codigo ? `${r.praca_codigo} · ${r.praca_nome}${(d as { praca_codigo_pdf?: string }).praca_codigo_pdf || (d.praca_codigo && d.praca_codigo !== r.praca_codigo ? d.praca_codigo : "") ? ` (no PDF: ${(d as { praca_codigo_pdf?: string }).praca_codigo_pdf || d.praca_codigo})` : ""}` : null} />
+            <Campo l="Praça" v={r.praca_codigo ? `${r.praca_codigo} · ${r.praca_nome}` : null} />
             <Campo l="Corretora" v={d.corretora_nome} />
             <Campo l="Total de vidas" v={d.total_vidas} />
             <Campo l="Valor total" v={brl(d.valor_total)} />
