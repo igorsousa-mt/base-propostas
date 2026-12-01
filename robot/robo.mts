@@ -27,6 +27,7 @@ const TOKEN = env("INGEST_TOKEN");
 const DRIVE_URL = env("DRIVE_WEBAPP_URL");
 const DRIVE_SECRET = env("DRIVE_SECRET");
 const MODO = (process.env.MODO || "diario").toLowerCase();
+const DEBUG = (process.env.DEBUG_PROP || "").split(",").map((x) => x.trim()).filter(Boolean);
 const LIMITE = Number(process.env.LIMITE || 0) || Infinity;
 const CONC = Number(process.env.CONCORRENCIA || 3);
 const BASE = "https://gndi.planium.io";
@@ -251,7 +252,7 @@ async function main() {
           const e = achar(p);
           return MODO === "completo" || !e || !e.no_drive || (e.drive_file_id && vazios.has(e.drive_file_id));
         });
-        const fazer = novas.slice(0, Math.max(0, restantes));
+        const fazer = DEBUG.length ? props.filter((p) => DEBUG.includes(p.oper_propnum)) : novas.slice(0, Math.max(0, restantes));
         restantes -= fazer.length;
         log(`[${tag}] ${props.length} no portal · ${novas.length} a processar`);
         resumo.porConta.push(`${tag}: ${props.length} no portal, ${fazer.length} processadas`);
@@ -282,6 +283,16 @@ async function main() {
             if (!res.ok) throw new Error(`download HTTP ${res.status}`);
             const buf = new Uint8Array(await res.arrayBuffer());
             const p = await ler(buf.slice()); // cópia: o pdf.js consome o buffer
+            if (DEBUG.length) {
+              const pdf = await getDocumentProxy(buf.slice());
+              const pgs = await extractPages(pdf);
+              const rep = pgs.find((g) => g.items.some((i) => /Nome do vendedor/i.test(i.s)));
+              const lbl = rep?.items.find((i) => /Dados do representante/i.test(i.s));
+              console.log(`DEBUG ${pp.oper_propnum} pág ${rep?.n}:`, JSON.stringify(rep?.items.filter((i) => lbl && i.y <= lbl.y + 2 && i.y > lbl.y - 45).map((i) => [Math.round(i.x), Math.round(i.y), i.s])));
+              console.log(`DEBUG ${pp.oper_propnum} leitura: praça=${p.praca_codigo} vendedor=${p.vendedor_codigo}`);
+              await pdf.loadingTask.destroy();
+              return;
+            }
             // vale o nº impresso no PDF (é o que nomeia os arquivos no Drive); o do portal só se o PDF não tiver
             p.numero_proposta ||= pp.oper_propnum;
             // praça = filial do acesso (o PDF pode trazer o código de outra filial)

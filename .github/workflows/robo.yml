@@ -15,6 +15,9 @@ on:
       limite:
         description: "Máximo de PDFs nesta execução (vazio = sem limite)"
         default: ""
+      debug:
+        description: "Diagnóstico: nº de propostas do portal separados por vírgula (não grava nada)"
+        default: ""
 
 concurrency:
   group: robo
@@ -47,6 +50,7 @@ jobs:
           DRIVE_SECRET: ${{ secrets.DRIVE_SECRET }}
           MODO: ${{ inputs.modo || 'diario' }}
           LIMITE: ${{ inputs.limite }}
+          DEBUG_PROP: ${{ inputs.debug }}
           CONCORRENCIA: "3"
           NODE_OPTIONS: "--max-old-space-size=6144"
           MEM_MAX_MB: "4500"
