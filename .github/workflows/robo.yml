@@ -47,7 +47,9 @@ jobs:
           DRIVE_SECRET: ${{ secrets.DRIVE_SECRET }}
           MODO: ${{ inputs.modo || 'diario' }}
           LIMITE: ${{ inputs.limite }}
-          CONCORRENCIA: "4"
+          CONCORRENCIA: "3"
+          NODE_OPTIONS: "--max-old-space-size=6144"
+          MEM_MAX_MB: "4500"
       - name: Prints de erro
         if: always()
         uses: actions/upload-artifact@v4

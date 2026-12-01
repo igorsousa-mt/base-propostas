@@ -30,6 +30,8 @@ const MODO = (process.env.MODO || "diario").toLowerCase();
 const LIMITE = Number(process.env.LIMITE || 0) || Infinity;
 const CONC = Number(process.env.CONCORRENCIA || 3);
 const BASE = "https://gndi.planium.io";
+const MEM_MAX = Number(process.env.MEM_MAX_MB || 4500) * 1024 * 1024;
+const PAUSA = "Parou antes do fim para não estourar a memória — a próxima execução continua de onde parou.";
 const MESES = ["janeiro", "fevereiro", "marco", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 
 type Conta = { filial: string; praca: string; login: string; senha: string };
@@ -259,6 +261,10 @@ async function main() {
           }
         };
         await pool(fazer, CONC, async (pp) => {
+          if (process.memoryUsage().rss > MEM_MAX) {
+            if (!resumo.avisos.includes(PAUSA)) resumo.avisos.push(PAUSA);
+            return; // encerra limpo; a próxima execução continua de onde parou
+          }
           try {
             let url: string;
             try {
@@ -312,6 +318,10 @@ async function main() {
     log(`${so.length} PDFs só no Drive para importar`);
     const lote: unknown[] = [];
     await pool(so, CONC, async ([num, f]) => {
+      if (process.memoryUsage().rss > MEM_MAX) {
+        if (!resumo.avisos.includes(PAUSA)) resumo.avisos.push(PAUSA);
+        return;
+      }
       try {
         const g = await drive({ action: "get", id: f.id });
         const p = await ler(new Uint8Array(Buffer.from(g.base64, "base64")).slice());
