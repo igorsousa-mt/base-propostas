@@ -4,6 +4,8 @@ import { COOKIE, sessionValue } from "@/lib/auth";
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
   if (pathname.startsWith("/login") || pathname.startsWith("/api/login")) return NextResponse.next();
+  // despertador da Vercel (autentica dentro da rota com CRON_SECRET)
+  if (pathname === "/api/cron/robo") return NextResponse.next();
   // robô: token próprio
   const tk = process.env.INGEST_TOKEN;
   if (tk && req.headers.get("authorization") === `Bearer ${tk}`) return NextResponse.next();
