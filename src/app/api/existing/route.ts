@@ -6,6 +6,6 @@ import { ensureSchema, sql } from "@/lib/db";
 export async function GET(req: Request) {
   if (!isRobot(req)) return NextResponse.json({ error: "token inválido" }, { status: 401 });
   await ensureSchema();
-  const rows = await sql`SELECT numero_proposta, planium_id, status, (drive_file_id IS NOT NULL) AS no_drive FROM propostas`;
+  const rows = await sql`SELECT numero_proposta, planium_id, status, (drive_file_id IS NOT NULL) AS no_drive, drive_file_id FROM propostas`;
   return NextResponse.json(rows);
 }

@@ -44,7 +44,7 @@ function hex(bytes) {
 
 function pasta(nome) {
   var root = DriveApp.getFolderById(ROOT_ID);
-  var it = root.getFoldersByName(nome || 'OUTRAS');
+  var it = root.getFoldersByName(nome || 'OUTRAS'); // (pastas vazias antigas podem ser apagadas à mão)
   return it.hasNext() ? it.next() : root.createFolder(nome || 'OUTRAS');
 }
 
@@ -59,7 +59,10 @@ function upload(b) {
       var ex = dest.searchFiles(q);
       while (ex.hasNext()) {
         var f0 = ex.next();
-        if (f0.getName().indexOf(String(b.numero) + ' - ') === 0) return { ok: true, id: f0.getId(), url: f0.getUrl(), existia: true };
+        if (f0.getName().indexOf(String(b.numero) + ' - ') === 0) {
+          if (f0.getSize() > 0) return { ok: true, id: f0.getId(), url: f0.getUrl(), existia: true };
+          f0.setTrashed(true); // arquivo vazio (envio com falha) -> substitui
+        }
       }
     }
     var blob = Utilities.newBlob(Utilities.base64Decode(b.base64), 'application/pdf', b.nome);

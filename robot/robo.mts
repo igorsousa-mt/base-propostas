@@ -200,13 +200,15 @@ async function pool<T>(itens: T[], n: number, fn: (t: T) => Promise<void>) {
 async function main() {
   const lista = contas();
   log(`${lista.length} acessos · modo ${MODO}`);
-  const existentes = new Map<string, { planium_id: number | null; status: string | null; no_drive: boolean }>();
+  const existentes = new Map<string, { planium_id: number | null; status: string | null; no_drive: boolean; drive_file_id: string | null }>();
   for (const e of await site("/api/existing")) existentes.set(String(e.numero_proposta), e);
   log(`${existentes.size} propostas já na base`);
 
   const noDrive = new Map<string, { id: string; url: string; nome: string; pasta: string }>();
   const dl = await drive({ action: "list" });
+  const vazios = new Set<string>();
   for (const f of dl.files) {
+    if (!f.tamanho) { vazios.add(f.id); continue; } // envio com falha: refazer
     const m = String(f.nome).match(/^(\d+)\s*-/);
     if (m && !noDrive.has(m[1])) noDrive.set(m[1], f);
   }
@@ -233,7 +235,10 @@ async function main() {
           .map((p) => ({ numero_proposta: p.oper_propnum, planium_id: p.propostaID, status: p.status, data_vigencia: p.date_vigencia }));
         for (let i = 0; i < st.length; i += 200) resumo.status += (await site("/api/ingest", { status: st.slice(i, i + 200) })).atualizados;
 
-        const novas = props.filter((p) => MODO === "completo" || !existentes.has(p.oper_propnum) || !existentes.get(p.oper_propnum)!.no_drive);
+        const novas = props.filter((p) => {
+          const e = existentes.get(p.oper_propnum);
+          return MODO === "completo" || !e || !e.no_drive || (e.drive_file_id && vazios.has(e.drive_file_id));
+        });
         const fazer = novas.slice(0, Math.max(0, restantes));
         restantes -= fazer.length;
         log(`[${tag}] ${props.length} no portal · ${novas.length} a processar`);
@@ -260,7 +265,7 @@ async function main() {
             const res = await fetch(url);
             if (!res.ok) throw new Error(`download HTTP ${res.status}`);
             const buf = new Uint8Array(await res.arrayBuffer());
-            const p = await ler(buf);
+            const p = await ler(buf.slice()); // cópia: o pdf.js consome o buffer
             p.numero_proposta ||= pp.oper_propnum;
             if (p.numero_proposta !== pp.oper_propnum) {
               resumo.avisos.push(`${pp.oper_propnum}: nº no PDF diferente (${p.numero_proposta})`);
@@ -271,8 +276,9 @@ async function main() {
             if (d) resumo.jaNoDrive++;
             else {
               const nome = nomeArquivo(p, pp);
-              const up = await drive({ action: "upload", pasta: praca(p.praca_codigo).pasta, nome, numero: p.numero_proposta, base64: Buffer.from(buf).toString("base64") });
-              d = { id: up.id, url: up.url, nome, pasta: praca(p.praca_codigo).pasta };
+              const pasta = praca(c.filial).pasta !== "OUTRAS" ? praca(c.filial).pasta : praca(p.praca_codigo).pasta;
+              const up = await drive({ action: "upload", pasta, nome, numero: p.numero_proposta, base64: Buffer.from(buf).toString("base64") });
+              d = { id: up.id, url: up.url, nome, pasta };
               noDrive.set(p.numero_proposta, d);
               if (!up.existia) resumo.uploadsDrive++;
             }
@@ -306,7 +312,7 @@ async function main() {
     await pool(so, CONC, async ([num, f]) => {
       try {
         const g = await drive({ action: "get", id: f.id });
-        const p = await ler(new Uint8Array(Buffer.from(g.base64, "base64")));
+        const p = await ler(new Uint8Array(Buffer.from(g.base64, "base64")).slice());
         p.numero_proposta ||= num;
         lote.push({ dados: p, origem: "drive", drive_file_id: f.id, drive_url: f.url, arquivo_nome: f.nome });
         if (lote.length >= 10) { const r = await site("/api/ingest", { propostas: lote.splice(0) }); resumo.salvas += r.ids.length; resumo.erros.push(...r.erros); }

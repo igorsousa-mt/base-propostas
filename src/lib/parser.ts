@@ -75,7 +75,6 @@ export type Proposta = {
 };
 
 const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
-const CPF_RE = /^\d{3}\.\d{3}\.\d{3}-\d{2}$/;
 const REG_ANS_BENEF_RE = /\d{3}\.\d{3}\/\d{2}-\d/;
 
 export const num = (s: string | undefined | null): number | null => {
@@ -123,10 +122,9 @@ function find(p: Page, re: RegExp) {
 
 // ---------------------------------------------------------------- página de dados
 function parseDados(p: Page, out: Proposta) {
-  const header = find(p, /^Nome do plano$/i);
-  // Ancoragem vertical: no modelo padrão o cabeçalho "Nome do plano" fica em y≈413.
-  const dy = header ? header.y - 413 : 0;
-  const B = (x0: number, x1: number, yc: number, tol = 5) => box(p, x0, x1, yc + dy - tol, yc + dy + tol);
+  const headers = p.items.filter((i) => /^Nome do plano$/i.test(i.s.trim())).sort((a, b) => b.y - a.y);
+  const header = headers[0];
+  const B = (x0: number, x1: number, yc: number, tol = 5) => box(p, x0, x1, yc - tol, yc + tol);
 
   out.numero_proposta ||= B(480, 640, 779, 8).replace(/\D/g, "");
   out.cnpj = B(60, 215, 720).replace(/\D/g, "");
@@ -152,89 +150,71 @@ function parseDados(p: Page, out: Proposta) {
     out.avisos.push("Tabela de produtos não encontrada");
     return;
   }
-  // colunas pelo cabeçalho
-  const headerRow = p.items.filter((i) => Math.abs(i.y - header.y) <= 3).sort((a, b) => a.x - b.x);
-  const cols = headerRow.map((h) => ({ key: norm(h.s), x: h.x }));
-  const colOf = (x: number) => {
-    let c = cols[0];
-    for (const k of cols) if (x >= k.x - 6) c = k;
-    return c.key;
-  };
   const odontoLabel = find(p, /^ODONTOLOGIA$/i);
-  const totalItems = p.items.filter((i) => /^Total Final/i.test(i.s));
-
-  const body = p.items.filter((i) => i.y < header.y - 3 && i.y > 20 && i.s.trim() && !/^Assinatura eletr/i.test(i.s) && !/^\d+\/\d+$/.test(i.s));
-  for (const r of rows(body)) {
-    const txt = r.map((i) => i.s).join(" ");
-    if (/^(ODONTOLOGIA|SAÚDE|SAUDE|NOSSO PLANO)$/i.test(clean(txt))) continue;
-    if (/Total Final/i.test(txt)) continue;
-    const rec: Record<string, string> = {};
-    for (const it of r) {
-      const k = colOf(it.x);
-      rec[k] = clean(((rec[k] || "") + " " + it.s));
+  const lixo = (i: Item) => !i.s.trim() || /^Assinatura eletr/i.test(i.s) || /^\d+\/\d+$/.test(i.s.trim());
+  const zona = (tipo: Plano["tipo"], yTop: number, yBottom: number) => {
+    const hdr = headers.find((h) => h.y < yTop && h.y > yBottom);
+    if (!hdr) return { vidas: 0, valor: 0 };
+    const cols = p.items.filter((i) => Math.abs(i.y - hdr.y) <= 3).sort((a, b) => a.x - b.x).map((h) => ({ key: norm(h.s.trim()), x: h.x }));
+    const colOf = (x: number) => {
+      let c = cols[0];
+      for (const k of cols) if (x >= k.x - 6) c = k;
+      return c.key;
+    };
+    const body = p.items.filter((i) => i.y < hdr.y - 3 && i.y > yBottom && i.y > 20 && !lixo(i));
+    let vidas = 0, valor = 0;
+    for (const r of rows(body)) {
+      const txt = clean(r.map((i) => i.s).join(" "));
+      const rec: Record<string, string> = {};
+      for (const it of r) {
+        const k = colOf(it.x);
+        rec[k] = clean((rec[k] || "") + " " + it.s);
+      }
+      if (/Total Final/i.test(txt)) {
+        vidas += num(rec["VIDAS"]) || 0;
+        valor += num(rec["TOT/ PLANO"] || rec["TOT/PLANO"]) || 0;
+        continue;
+      }
+      const nome = rec["NOME DO PLANO"];
+      if (!nome || /^(ODONTOLOGIA|SAÚDE|SAUDE|NOSSO PLANO)$/i.test(txt)) continue;
+      const pl: Plano = {
+        tipo, nome,
+        reg_ans: (rec["REG. ANS"] || "").replace(/\s/g, ""),
+        segmentacao: rec["SEG."] || "", coparticipacao: rec["COPART."] || "", acomodacao: rec["ACOMOD."] || "",
+        abrangencia: rec["ABRANG."] || "", vidas: num(rec["VIDAS"]), valor: num(rec["TOT/ PLANO"] || rec["TOT/PLANO"]),
+      };
+      out.planos.push(pl);
     }
-    const nome = rec["NOME DO PLANO"];
-    if (!nome) continue;
-    const tipo: Plano["tipo"] = odontoLabel && r[0].y < odontoLabel.y ? "ODONTO" : "SAUDE";
-    out.planos.push({
-      tipo,
-      nome,
-      reg_ans: (rec["REG. ANS"] || "").replace(/\s/g, ""),
-      segmentacao: rec["SEG."] || "",
-      coparticipacao: rec["COPART."] || "",
-      acomodacao: rec["ACOMOD."] || "",
-      abrangencia: rec["ABRANG."] || "",
-      vidas: num(rec["VIDAS"]),
-      valor: num(rec["TOT/ PLANO"] || rec["TOT/PLANO"]),
-    });
-  }
-  // totais: soma das linhas "Total Final" (saúde + odonto)
-  let vidas = 0, valor = 0, achou = false;
-  for (const t of totalItems) {
-    const row = p.items.filter((i) => Math.abs(i.y - t.y) <= 3 && i !== t).sort((a, b) => a.x - b.x);
-    const vs = row.filter((i) => colOf(i.x) === "VIDAS").map((i) => num(i.s) ?? 0);
-    const tt = row.filter((i) => colOf(i.x).startsWith("TOT")).map((i) => num(i.s) ?? 0);
-    if (vs.length || tt.length) achou = true;
-    const isOdonto = odontoLabel && t.y < odontoLabel.y;
-    if (!isOdonto) vidas += vs.reduce((a, b) => a + b, 0);
-    valor += tt.reduce((a, b) => a + b, 0);
-  }
-  if (achou) {
-    out.total_vidas = vidas || out.planos.filter((p) => p.tipo === "SAUDE").reduce((a, b) => a + (b.vidas || 0), 0) || null;
-    out.valor_total = Math.round(valor * 100) / 100;
-  } else {
-    out.total_vidas = out.planos.filter((p) => p.tipo === "SAUDE").reduce((a, b) => a + (b.vidas || 0), 0) || null;
-    out.valor_total = Math.round(out.planos.reduce((a, b) => a + (b.valor || 0), 0) * 100) / 100 || null;
-  }
+    return { vidas, valor };
+  };
+  const yOdonto = odontoLabel ? odontoLabel.y : 0;
+  const sTot = zona("SAUDE", 9999, yOdonto);
+  const oTot = odontoLabel ? zona("ODONTO", yOdonto, 0) : { vidas: 0, valor: 0 };
+  const soma = (t: Plano["tipo"], k: "vidas" | "valor") => out.planos.filter((x) => x.tipo === t).reduce((a, b) => a + (b[k] || 0), 0);
+  const vidasSaude = sTot.vidas || soma("SAUDE", "vidas");
+  const vidasOdonto = oTot.vidas || soma("ODONTO", "vidas");
+  out.total_vidas = vidasSaude || vidasOdonto || null;
+  const valor = (sTot.valor || soma("SAUDE", "valor")) + (oTot.valor || soma("ODONTO", "valor"));
+  out.valor_total = valor ? Math.round(valor * 100) / 100 : null;
 }
 
 // ---------------------------------------------------------------- representante
 function parseRepresentante(p: Page, out: Proposta) {
-  for (const r of rows(p.items)) {
-    const t = r.map((i) => i.s);
-    const joined = clean(t.join(" "));
-    let m = joined.match(/Nome do vendedor:\s*(.*?)\s*C[óo]digo:\s*(\S+)/i);
-    if (m) {
-      out.vendedor_nome = clean(m[1]);
-      out.vendedor_codigo = m[2];
-    }
-    m = joined.match(/Nome da representa[çc][ãa]o:\s*(.*?)\s*C[óo]digo:\s*(\S+)/i);
-    if (m) {
-      out.corretora_nome = clean(m[1]).replace(/\s*\(corretora\)\s*$/i, "");
-      out.praca_codigo = m[2].replace(/R[úu]brica:?/i, "");
-    }
-  }
-  // Fallback posicional: linha da representação fica logo abaixo da linha do vendedor.
-  const vend = out.vendedor_nome ? p.items.find((i) => clean(i.s) === out.vendedor_nome) : undefined;
-  const cod = out.vendedor_codigo ? p.items.find((i) => i.s.trim() === out.vendedor_codigo) : undefined;
-  if (cod && !out.praca_codigo) {
-    const pc = p.items.find((i) => Math.abs(i.x - cod.x) <= 25 && i.y < cod.y - 5 && i.y > cod.y - 25 && /^[0-9A-Z]{3,6}$/.test(i.s.trim()));
-    if (pc) out.praca_codigo = pc.s.trim();
-  }
-  if (vend && !out.corretora_nome) {
-    const cn = p.items.find((i) => Math.abs(i.x - vend.x) <= 25 && i.y < vend.y - 5 && i.y > vend.y - 25 && i.s.trim().length > 3);
-    if (cn) out.corretora_nome = clean(cn.s).replace(/\s*\(corretora\)\s*$/i, "");
-  }
+  const linha = (re: RegExp) => {
+    const lbl = find(p, re);
+    if (!lbl) return null;
+    const cod = p.items.filter((i) => /^C[óo]digo:?$/i.test(i.s.trim()) && Math.abs(i.y - lbl.y) <= 4)[0];
+    const rub = p.items.find((i) => /R[úu]brica/i.test(i.s) && Math.abs(i.y - lbl.y) <= 4);
+    const vals = p.items.filter((i) => i !== lbl && i !== cod && i !== rub && i.y <= lbl.y + 4 && i.y >= lbl.y - 9 && !/:\s*$/.test(i.s.trim()));
+    const xc = cod ? cod.x : 380;
+    const nome = clean(vals.filter((i) => i.x > lbl.x + 40 && i.x < xc - 5).sort((a, b) => a.x - b.x).map((i) => i.s).join(" "));
+    const codigo = clean(vals.filter((i) => i.x >= xc - 5 && (!rub || i.x < rub.x - 5) && i.x < 520).map((i) => i.s).join(" ")).replace(/^C[óo]digo:?\s*/i, "");
+    return { nome, codigo };
+  };
+  const v = linha(/^Nome do vendedor:?/i);
+  if (v) { out.vendedor_nome = v.nome.replace(/^Nome do vendedor:?\s*/i, ""); out.vendedor_codigo = v.codigo.split(" ")[0] || ""; }
+  const r = linha(/^Nome da representa[çc][ãa]o:?/i);
+  if (r) { out.corretora_nome = r.nome.replace(/^Nome da representa[çc][ãa]o:?\s*/i, "").replace(/\s*\(corretora\)\s*$/i, ""); out.praca_codigo = r.codigo.split(" ")[0] || ""; }
   // data por extenso: "21 de outubro de 2026"
   const mes = p.items.find((i) => MESES.includes(i.s.trim().toLowerCase()));
   if (mes) {
@@ -254,11 +234,12 @@ function parseBeneficiarios(p: Page, out: Proposta) {
   // Colunas pelo modelo paisagem (largura ≈ 884). Escala para outras larguras.
   const k = p.w / 883.89;
   const C = { nome: 150 * k, nasc: 360 * k, ec: 410 * k, mae: 450 * k, reg: 650 * k, valor: 735 * k, car: 795 * k };
-  const cpfs = p.items.filter((i) => CPF_RE.test(i.s.trim()) && i.x < C.nome);
-  for (const c of cpfs) {
-    const r = p.items.filter((i) => Math.abs(i.y - c.y) <= 4 && i !== c).sort((a, b) => a.x - b.x);
+  const ancoras = p.items.filter((i) => i.x >= C.nasc - 15 && i.x < C.ec && /^\d{2}\/\d{2}\/\d{4}/.test(i.s.trim()));
+  for (const c of ancoras.sort((a, b) => b.y - a.y)) {
+    const r = p.items.filter((i) => Math.abs(i.y - c.y) <= 4).sort((a, b) => a.x - b.x);
     const col = (x0: number, x1: number) => clean(r.filter((i) => i.x >= x0 && i.x < x1).map((i) => i.s).join(" "));
-    let nasc = col(C.nasc, C.ec);
+    const cpf = col(0, C.nome).match(/\d{3}\.\d{3}\.\d{3}-\d{2}/)?.[0] || "";
+    let nasc = col(C.nasc - 15, C.ec);
     let ec = col(C.ec, C.mae);
     const dm = nasc.match(/(\d{2}\/\d{2}\/\d{4})\s*([A-Z]?)/);
     if (dm) {
@@ -272,15 +253,12 @@ function parseBeneficiarios(p: Page, out: Proposta) {
       reg = rm[0];
       mae = clean(mae.replace(rm[0], ""));
     }
+    const nome = col(C.nome, C.nasc - 15);
+    if (!nome) continue;
     out.beneficiarios.push({
-      cpf: c.s.trim(),
-      nome: col(C.nome, C.nasc),
-      nascimento: nasc,
-      estado_civil: ec,
-      nome_mae: mae,
-      registro_ans: reg,
+      cpf, nome, nascimento: nasc, estado_civil: ec, nome_mae: mae, registro_ans: reg,
       valor: num(col(C.valor, C.car)),
-      aproveitamento_carencia: col(C.car, 9999).replace(/[^SN]/gi, "").toUpperCase(),
+      aproveitamento_carencia: col(C.car, 9999).replace(/[^SN]/gi, "").toUpperCase().slice(0, 1),
     });
   }
 }
