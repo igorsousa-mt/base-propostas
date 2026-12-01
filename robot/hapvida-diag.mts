@@ -49,8 +49,8 @@ try {
   if (iEditar < 0 || iEditar === iCancelar) throw new Error("coluna Editar não identificada com segurança");
   // escolhe: 1 com responsável financeiro (beneficiário ≠ titular) e 1 com dependentes
   const linhas = await page.locator("tbody tr").evaluateAll((trs) => trs.map((tr) => [...tr.querySelectorAll("td")].map((td) => (td as HTMLElement).innerText.trim())));
-  const nRF = linhas.find((l) => l[iBen] && l[iTit] && l[iBen] !== l[iTit])?.[iOrc];
-  const nDep = linhas.find((l) => Number(l[iDep]) > 0)?.[iOrc];
+  const nRF = process.env.ORC || linhas.find((l) => /RESPONS/i.test(l[iTit]) && Number(l[iDep]) > 1)?.[iOrc];
+  const nDep = undefined as string | undefined;
   console.log("escolhidos:", JSON.stringify({ responsavel: nRF, dependentes: nDep, linhas: linhas.length }));
   for (const [nome, num] of [["resp-financeiro", nRF], ["com-dependentes", nDep]] as const) {
     if (!num) continue;
