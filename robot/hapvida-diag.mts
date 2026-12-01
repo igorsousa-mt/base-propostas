@@ -53,7 +53,12 @@ try {
   );
   console.log("ações da linha:", JSON.stringify(acoes));
 
-  const editar = linhaProc.locator('a[title*="dit" i], img[title*="dit" i], img[alt*="dit" i], a:has(img[src*="edit" i]), input[type=image][src*="edit" i]').first();
+  // botão da coluna "Editar / Visualizar" (NUNCA o da coluna "Cancelar")
+  const iEditar = cab.map((c) => c.trim()).filter(Boolean).findIndex((c) => /Editar/i.test(c));
+  const iCancelar = cab.map((c) => c.trim()).filter(Boolean).findIndex((c) => /Cancelar/i.test(c));
+  if (iEditar < 0 || iEditar === iCancelar) throw new Error("coluna Editar não identificada com segurança");
+  const editar = linhaProc.locator("td").nth(iEditar).locator("button, a").first();
+  console.log("célula editar:", iEditar, "célula cancelar:", iCancelar, "texto da célula:", await linhaProc.locator("td").nth(iEditar).innerText().catch(() => "?"));
   if (await editar.count()) {
     await editar.click();
     await page.waitForLoadState("networkidle").catch(() => {});
