@@ -43,38 +43,29 @@ try {
   await page.waitForLoadState("networkidle").catch(() => {});
   await registrar(page, "busca");
 
-  // cabeçalho da tabela e ações da primeira linha PROCESSADO
-  const cab = await page.locator("table thead th, table tr:first-child th").allInnerTexts().catch(() => []);
-  console.log("colunas:", JSON.stringify(cab.map((c) => c.trim()).filter(Boolean)));
-  const linhaProc = page.locator("tr", { hasText: /PROCESSAD/i }).first();
-  console.log("linhas PROCESSADO na página:", await page.locator("tr", { hasText: /PROCESSAD/i }).count());
-  const acoes = await linhaProc.locator("a, input[type=image], img, button").evaluateAll((els) =>
-    els.map((e) => ({ tag: e.tagName, title: e.getAttribute("title"), alt: e.getAttribute("alt"), src: (e.getAttribute("src") || "").split("/").pop(), id: e.id, txt: (e as HTMLElement).innerText?.trim() }))
-  );
-  console.log("ações da linha:", JSON.stringify(acoes));
-
-  // botão da coluna "Editar / Visualizar" (NUNCA o da coluna "Cancelar")
-  const iEditar = cab.map((c) => c.trim()).filter(Boolean).findIndex((c) => /Editar/i.test(c));
-  const iCancelar = cab.map((c) => c.trim()).filter(Boolean).findIndex((c) => /Cancelar/i.test(c));
+  const cab = (await page.locator("table thead th").allInnerTexts()).map((c) => c.trim());
+  const col = (re: RegExp) => cab.findIndex((c) => re.test(c));
+  const iOrc = col(/^Or[çc]amento/i), iBen = col(/^Benefici/i), iTit = col(/Titular/i), iDep = col(/Dependentes/i), iEditar = col(/Editar/i), iCancelar = col(/Cancelar/i);
   if (iEditar < 0 || iEditar === iCancelar) throw new Error("coluna Editar não identificada com segurança");
-  const editar = linhaProc.locator("td").nth(iEditar).locator("button, a").first();
-  console.log("célula editar:", iEditar, "célula cancelar:", iCancelar, "texto da célula:", await linhaProc.locator("td").nth(iEditar).innerText().catch(() => "?"));
-  if (await editar.count()) {
-    await editar.click();
+  // escolhe: 1 com responsável financeiro (beneficiário ≠ titular) e 1 com dependentes
+  const linhas = await page.locator("tbody tr").evaluateAll((trs) => trs.map((tr) => [...tr.querySelectorAll("td")].map((td) => (td as HTMLElement).innerText.trim())));
+  const nRF = linhas.find((l) => l[iBen] && l[iTit] && l[iBen] !== l[iTit])?.[iOrc];
+  const nDep = linhas.find((l) => Number(l[iDep]) > 0)?.[iOrc];
+  console.log("escolhidos:", JSON.stringify({ responsavel: nRF, dependentes: nDep, linhas: linhas.length }));
+  for (const [nome, num] of [["resp-financeiro", nRF], ["com-dependentes", nDep]] as const) {
+    if (!num) continue;
+    await page.goto("https://www.hapvida.com.br/corretor/pages/cadastro/busca_orcamento.faces", { waitUntil: "domcontentloaded" });
+    await page.locator('[id="formulario_busca:dataInicio"]').fill(dd(new Date(hoje.getFullYear(), hoje.getMonth() - 2, 1)));
+    await page.locator('[id="formulario_busca:dataFim"]').fill(dd(hoje));
+    await page.locator('[id="formulario_busca:numeroMatricula"]').fill(String(num).replace(/\D/g, ""));
+    await page.locator('input[type="submit"][value*="Pesquisar"]').first().click();
     await page.waitForLoadState("networkidle").catch(() => {});
-    await registrar(page, "editar");
-    // não clica em "Próximo"/"Salvar": só lista as abas/links e abre a aba "Resumo" se existir
-    const abas = await page.locator("a, li, span.rich-tab-header, td.rich-tab-header, input[type=submit], button").evaluateAll((els) =>
-      [...new Set(els.map((e) => ((e as HTMLElement).innerText || (e as HTMLInputElement).value || "").trim()).filter((t) => t && t.length < 40))]
-    );
-    console.log("abas/botões na tela de editar:", JSON.stringify(abas));
-    const resumo = page.locator("a, span, td, li").filter({ hasText: /^\s*Resumo/i }).first();
-    if (await resumo.count()) {
-      await resumo.click();
-      await page.waitForLoadState("networkidle").catch(() => {});
-      await registrar(page, "resumo");
-    } else console.log("aba Resumo não encontrada na primeira tela");
-  } else console.log("não achei o botão de editar na linha");
+    const linha = page.locator("tbody tr", { hasText: String(num) }).first();
+    await linha.locator("td").nth(iEditar).locator("button, a").first().click();
+    await page.waitForURL(/digitar_orcamento/, { timeout: 60000 });
+    await page.waitForLoadState("networkidle").catch(() => {});
+    await registrar(page, nome);
+  }
 } catch (e) {
   console.log("ERRO:", (e as Error).message);
   await registrar(page, "erro");
