@@ -3,8 +3,8 @@ name: Robô de propostas
 on:
   schedule:
     # horários em UTC (Brasília = UTC-3)
-    - cron: "7 11-23 * * 1-5"   # seg–sex, de hora em hora das 08:07 às 20:07
-    - cron: "7 12,18 * * 0,6"   # sáb/dom 09:07 e 15:07
+    - cron: "23 11-23 * * 1-5"   # seg–sex, de hora em hora das 08:23 às 20:23
+    - cron: "23 12,18 * * 0,6"   # sáb/dom 09:23 e 15:23
   workflow_dispatch:
     inputs:
       modo:
