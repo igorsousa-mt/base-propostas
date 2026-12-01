@@ -54,7 +54,7 @@ const STATUS_TXT: Record<string, string> = {
 
 function Badge({ s }: { s: string | null }) {
   if (!s) return <span className="text-slate-400">—</span>;
-  return <span className={`inline-flex px-2 py-0.5 rounded-full text-xs ring-1 ${STATUS_COR[s] || "bg-slate-100 text-slate-600 ring-slate-200"}`}>{STATUS_TXT[s] || s}</span>;
+  return <span className={`inline-flex whitespace-nowrap px-2 py-0.5 rounded-full text-xs ring-1 ${STATUS_COR[s] || "bg-slate-100 text-slate-600 ring-slate-200"}`}>{STATUS_TXT[s] || s}</span>;
 }
 
 export default function Base() {
@@ -103,7 +103,7 @@ export default function Base() {
         <header className="flex flex-wrap items-center gap-4 justify-between">
           <div className="flex items-center gap-5">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/amels-logo-branca.svg" alt="Amel's Conceito" className="h-14 w-auto" />
+            <img src="/amels-logo-branca.svg" alt="Amel's Conceito" className="h-16 w-auto" />
             <div className="hidden sm:block h-10 w-px bg-white/20" />
             <div>
               <h1 className="text-xl font-semibold tracking-tight">Base de Propostas</h1>
