@@ -43,7 +43,7 @@ jobs:
           HAPVIDA_PRACAS: ${{ secrets.HAPVIDA_PRACAS }}
           SITE_URL: ${{ secrets.SITE_URL }}
           INGEST_TOKEN: ${{ secrets.INGEST_TOKEN }}
-          MESES: ${{ inputs.meses || '3' }}
+          MESES: ${{ inputs.meses }}
           LIMITE: ${{ inputs.limite }}
           PRACAS: ${{ inputs.pracas }}
       - uses: actions/upload-artifact@v4

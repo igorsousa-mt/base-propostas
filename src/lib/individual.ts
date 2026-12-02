@@ -84,7 +84,9 @@ function pessoa(p: [string, string][], tipo: PessoaInd["tipo"]): PessoaInd {
   };
 }
 
-export const semDireito = (p: Pick<PessoaInd, "plano" | "acomodacao">) => /SEM DIREITO/i.test(p.plano) || /SEM DIREITO/i.test(p.acomodacao);
+// "RESPONSAVEL SEM DIREITO" é o plano de quem só paga (não é vida). Atenção: plano ambulatorial também traz
+// acomodação "SEM DIREITO" (não tem internação) e É vida — por isso olhamos só o nome do plano.
+export const semDireito = (p: Pick<PessoaInd, "plano" | "acomodacao">) => /SEM DIREITO/i.test(p.plano);
 
 export function parseResumo(html: string): Individual {
   const i = html.indexOf('id="step5"');

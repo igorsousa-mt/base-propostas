@@ -4,7 +4,7 @@
  * ainda não estão na base e lê o Resumo (já vem na página). Só LÊ: nunca clica em salvar, avançar ou cancelar.
  *
  * Secrets: HAPVIDA_PRACAS (codigo;senha por linha — o mesmo do robô de orçamentos), SITE_URL, INGEST_TOKEN.
- * Opcionais: MESES (padrão 3), LIMITE (máx. de orçamentos abertos por execução), PRACAS (ex.: "0241,194A").
+ * Opcionais: DIAS (janela diária, padrão 15) ou MESES (carga histórica, só quando informado), LIMITE (máx. de orçamentos abertos por execução), PRACAS (ex.: "0241,194A").
  */
 import { chromium, type Page } from "playwright";
 import fs from "node:fs";
@@ -12,7 +12,8 @@ import { parseResumo, type Individual } from "../src/lib/individual";
 
 const SITE = String(process.env.SITE_URL || "").replace(/\/$/, "");
 const TOKEN = String(process.env.INGEST_TOKEN || "");
-const MESES = Number(process.env.MESES || 3);
+const MESES = Number(process.env.MESES || 0);
+const DIAS = Number(process.env.DIAS || 15);
 const LIMITE = Number(process.env.LIMITE || 0) || Infinity;
 const SO = String(process.env.PRACAS || "").split(",").map((x) => x.trim().toUpperCase()).filter(Boolean);
 const BASE = "https://www.hapvida.com.br/corretor";
@@ -27,7 +28,7 @@ if (!pracas.length || !SITE || !TOKEN) throw new Error("HAPVIDA_PRACAS, SITE_URL
 
 const dd = (d: Date) => `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
 const hoje = new Date(new Date().toLocaleString("en-US", { timeZone: "America/Sao_Paulo" }));
-const INICIO = dd(new Date(hoje.getFullYear(), hoje.getMonth() - (MESES - 1), 1));
+const INICIO = dd(MESES > 0 ? new Date(hoje.getFullYear(), hoje.getMonth() - (MESES - 1), 1) : new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() - DIAS));
 const FIM = dd(hoje);
 
 async function site(path: string, body?: unknown) {
