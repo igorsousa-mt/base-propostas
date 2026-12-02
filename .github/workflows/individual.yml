@@ -8,8 +8,8 @@ on:
   workflow_dispatch:
     inputs:
       meses:
-        description: "Quantos meses para trás (padrão 3)"
-        default: "3"
+        description: "Carga histórica: meses para trás (vazio = rotina, últimos 15 dias)"
+        default: ""
       limite:
         description: "Máximo de orçamentos abertos nesta execução (vazio = sem limite)"
         default: ""
