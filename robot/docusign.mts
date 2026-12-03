@@ -69,6 +69,7 @@ function nomeArquivo(p: Proposta) {
   return `${p.numero_proposta} - ${nome} - ${MESES[dt.getMonth()]}_${dt.getFullYear()}.pdf`;
 }
 
+const noApp = (page: Page, caminho = "") => { try { const u = new URL(page.url()); return u.hostname === "apps.docusign.com" && u.pathname.startsWith(caminho); } catch { return false; } };
 const print = (page: Page, nome: string) => page.screenshot({ path: `erros/${nome}.png`, fullPage: true }).catch(() => {});
 
 // ------------------------------------------------------------------ login
@@ -100,7 +101,7 @@ async function pedirCodigo(page: Page) {
 async function entrar(page: Page) {
   await page.goto(LISTA, { waitUntil: "domcontentloaded" });
   await page.waitForTimeout(4000);
-  if (/apps\.docusign\.com\/send/.test(page.url()) && !(await page.locator('input[type="password"], input[type="email"]').first().isVisible().catch(() => false))) {
+  if (noApp(page, "/send") && !(await page.locator('input[type="password"], input[type="email"]').first().isVisible().catch(() => false))) {
     log("sessão salva ainda válida");
     return;
   }
@@ -116,7 +117,7 @@ async function entrar(page: Page) {
   // código de verificação (só em dispositivo novo)
   for (let i = 0; i < 30; i++) {
     await page.waitForTimeout(2000);
-    if (/apps\.docusign\.com/.test(page.url())) break;
+    if (noApp(page)) break;
     const c = await campoCodigo(page);
     if (c) {
       const codigo = await pedirCodigo(page);
@@ -130,12 +131,12 @@ async function entrar(page: Page) {
     // escolha de conta (se o usuário tiver mais de uma)
     const hap = page.getByText(/HAPVIDA ASSISTENCIA MEDICA/i).first();
     if (/select|selecion|account/i.test(page.url()) && (await hap.isVisible().catch(() => false))) await hap.click();
-    const err = await page.locator('[role="alert"], .error, [data-qa*="error"]').first().innerText().catch(() => "");
+    const err = await page.locator('[role="alert"], .error, [data-qa*="error"]').first().innerText({ timeout: 1000 }).catch(() => "");
     if (/incorret|inválid|invalid|wrong/i.test(err)) throw new Error(`login DocuSign recusado: ${err.slice(0, 120)}`);
   }
-  if (!/apps\.docusign\.com/.test(page.url())) await page.goto(LISTA, { waitUntil: "domcontentloaded" });
+  if (!noApp(page)) await page.goto(LISTA, { waitUntil: "domcontentloaded" });
   await page.waitForTimeout(4000);
-  if (!/apps\.docusign\.com\/send/.test(page.url())) {
+  if (!noApp(page, "/send")) {
     await print(page, "login");
     throw new Error(`não consegui entrar no DocuSign (parou em ${page.url().split("?")[0]})`);
   }
