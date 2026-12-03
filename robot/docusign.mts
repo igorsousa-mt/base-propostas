@@ -161,28 +161,6 @@ async function linhas(page: Page): Promise<Linha[]> {
 
 const dataBr = (s: string) => { const m = s.match(/(\d{2})\/(\d{2})\/(\d{4})/); return m ? new Date(`${m[3]}-${m[2]}-${m[1]}T12:00:00`) : null; };
 
-async function listar(page: Page): Promise<Linha[]> {
-  if (TUDO) {
-    // carga histórica: tira o filtro de data ("Últimos 6 meses")
-    const limpar = page.locator('[data-qa="date-filter-tag-dateFilter-dismiss"]');
-    if (await limpar.isVisible().catch(() => false)) { await limpar.click(); await page.waitForTimeout(4000); }
-  }
-  const limite = new Date(Date.now() - DIAS * 86400e3);
-  const todas: Linha[] = [];
-  for (let pg = 1; pg < 500; pg++) {
-    const ls = await linhas(page);
-    const novas = ls.filter((l) => !todas.some((t) => t.id === l.id));
-    todas.push(...novas);
-    const ultima = dataBr(ls[ls.length - 1]?.data || "");
-    if (!TUDO && ultima && ultima < limite) break;
-    const prox = page.getByRole("button", { name: /próxima página|next page/i }).first();
-    if (!novas.length || !(await prox.isEnabled().catch(() => false))) break;
-    await prox.click();
-    await page.waitForTimeout(3500);
-  }
-  return TUDO ? todas : todas.filter((l) => { const d = dataBr(l.data); return !d || d >= limite; });
-}
-
 async function baixar(page: Page, l: Linha): Promise<Uint8Array> {
   const btn = page.locator(`[data-qa="manage-envelopes-list.row.${l.id}"] button[aria-label^="Baixar"], [data-qa="manage-envelopes-list.row.${l.id}"] button:has-text("Baixar")`).first();
   await btn.scrollIntoViewIfNeeded();
@@ -200,6 +178,45 @@ async function baixar(page: Page, l: Linha): Promise<Uint8Array> {
   return buf;
 }
 
+async function processar(page: Page, l: Linha, numeros: Set<string>) {
+  try {
+    const buf = await baixar(page, l);
+    const p = await ler(buf.slice());
+    if (!p.numero_proposta || /empresa não encontrada/i.test(p.avisos.join(" "))) {
+      resumo.ignorados++;
+      fs.writeFileSync(`erros/nao-pim-${l.id.slice(0, 8)}.pdf`, buf);
+      await site("/api/ingest", { docusignVistos: [{ envelope_id: l.id, situacao: "nao_e_pim", assunto: l.nome }] });
+      log(`ignorado (não parece proposta PIM): ${l.nome}`);
+      return;
+    }
+    if (numeros.has(p.numero_proposta)) {
+      resumo.repetidos++;
+      await site("/api/ingest", { docusignVistos: [{ envelope_id: l.id, situacao: "ja_na_base", numero_proposta: p.numero_proposta, assunto: l.nome }] });
+      log(`${p.numero_proposta} já está na base — não duplicado`);
+      return;
+    }
+    if (p.avisos.length) {
+      resumo.avisos.push(`${p.numero_proposta}: ${p.avisos.join("; ")}`);
+      fs.writeFileSync(`erros/aviso-${p.numero_proposta}.pdf`, buf);
+    }
+    const nome = nomeArquivo(p);
+    const up = await drive({ action: "upload", pasta: praca(p.praca_codigo).pasta, nome, numero: p.numero_proposta, base64: Buffer.from(buf).toString("base64") });
+    const r = await site("/api/ingest", {
+      propostas: [{ dados: p, origem: "docusign", envelope_id: l.id, status: "assinada", drive_file_id: up.id, drive_url: up.url, arquivo_nome: nome }],
+      docusignVistos: [{ envelope_id: l.id, situacao: "gravada", numero_proposta: p.numero_proposta, assunto: l.nome }],
+    });
+    if (r.erros?.length) throw new Error(r.erros.join("; "));
+    numeros.add(p.numero_proposta);
+    resumo.salvos++;
+    log(`✔ ${p.numero_proposta} · ${p.razao_social} · praça ${p.praca_codigo} · ${p.total_vidas} vidas`);
+  } catch (err) {
+    resumo.erros.push(`${l.nome}: ${(err as Error).message.split("\n")[0]}`);
+    log(`✖ ${l.nome}: ${(err as Error).message.split("\n")[0]}`);
+    await print(page, `env-${l.id.slice(0, 8)}`);
+    await page.keyboard.press("Escape").catch(() => {});
+  }
+}
+
 // ------------------------------------------------------------------ principal
 async function main() {
   if (!EMAIL || !SENHA) {
@@ -214,64 +231,38 @@ async function main() {
     await entrar(page);
     await site("/api/docusign/sessao", { state: await ctx.storageState() });
 
-    const lista = await listar(page);
-    resumo.listados = lista.length;
-    log(`${lista.length} envelopes concluídos ${TUDO ? "(todos)" : `nos últimos ${DIAS} dias`}`);
-
     const ja = (await site(`/api/existing?docusign=1${REVER ? "&rever=1" : ""}`)) as { numeros: string[]; envelopes: string[] };
     const numeros = new Set(ja.numeros);
     const vistos = new Set(ja.envelopes.map((x) => x.toLowerCase()));
-    const novos = lista.filter((l) => !vistos.has(l.id.toLowerCase())).slice(0, LIMITE === Infinity ? undefined : LIMITE);
-    resumo.novos = novos.length;
-    log(`${novos.length} novos para ler`);
-
-    // a lista precisa estar visível para clicar em "Baixar" de cada linha
-    for (const l of novos) {
-      try {
-        if (!(await page.locator(`[data-qa="manage-envelopes-list.row.${l.id}"]`).isVisible().catch(() => false))) {
-          await page.goto(LISTA, { waitUntil: "domcontentloaded" });
-          await page.getByRole("textbox").first().fill(l.nome.slice(0, 60)).catch(() => {});
-          await page.keyboard.press("Enter").catch(() => {});
-          await page.waitForTimeout(4000);
-          if (TUDO) await page.locator('[data-qa="date-filter-tag-dateFilter-dismiss"]').click().catch(() => {});
-          await page.locator(`[data-qa="manage-envelopes-list.row.${l.id}"]`).waitFor({ timeout: 30000 });
-        }
-        const buf = await baixar(page, l);
-        const p = await ler(buf.slice());
-        if (!p.numero_proposta || /empresa não encontrada/i.test(p.avisos.join(" "))) {
-          resumo.ignorados++;
-          fs.writeFileSync(`erros/nao-pim-${l.id.slice(0, 8)}.pdf`, buf);
-          await site("/api/ingest", { docusignVistos: [{ envelope_id: l.id, situacao: "nao_e_pim", assunto: l.nome }] });
-          log(`ignorado (não parece proposta PIM): ${l.nome}`);
-          continue;
-        }
-        if (numeros.has(p.numero_proposta)) {
-          resumo.repetidos++;
-          await site("/api/ingest", { docusignVistos: [{ envelope_id: l.id, situacao: "ja_na_base", numero_proposta: p.numero_proposta, assunto: l.nome }] });
-          log(`${p.numero_proposta} já está na base — não duplicado`);
-          continue;
-        }
-        if (p.avisos.length) {
-          resumo.avisos.push(`${p.numero_proposta}: ${p.avisos.join("; ")}`);
-          fs.writeFileSync(`erros/aviso-${p.numero_proposta}.pdf`, buf);
-        }
-        const nome = nomeArquivo(p);
-        const up = await drive({ action: "upload", pasta: praca(p.praca_codigo).pasta, nome, numero: p.numero_proposta, base64: Buffer.from(buf).toString("base64") });
-        const r = await site("/api/ingest", {
-          propostas: [{ dados: p, origem: "docusign", envelope_id: l.id, status: "assinada", drive_file_id: up.id, drive_url: up.url, arquivo_nome: nome }],
-          docusignVistos: [{ envelope_id: l.id, situacao: "gravada", numero_proposta: p.numero_proposta, assunto: l.nome }],
-        });
-        if (r.erros?.length) throw new Error(r.erros.join("; "));
-        numeros.add(p.numero_proposta);
-        resumo.salvos++;
-        log(`✔ ${p.numero_proposta} · ${p.razao_social} · praça ${p.praca_codigo} · ${p.total_vidas} vidas`);
-      } catch (err) {
-        resumo.erros.push(`${l.nome}: ${(err as Error).message.split("\n")[0]}`);
-        log(`✖ ${l.nome}: ${(err as Error).message.split("\n")[0]}`);
-        await print(page, `env-${l.id.slice(0, 8)}`);
-        await page.keyboard.press("Escape").catch(() => {});
-      }
+    if (TUDO) {
+      // carga histórica: tira o filtro de data ("Últimos 6 meses")
+      const limpar = page.locator('[data-qa="date-filter-tag-dateFilter-dismiss"]');
+      if (await limpar.isVisible().catch(() => false)) { await limpar.click(); await page.waitForTimeout(4000); }
     }
+    const limite = new Date(Date.now() - DIAS * 86400e3);
+    const feitos = new Set<string>();
+    let fim = false;
+    // página por página: lê a lista, baixa os novos dessa página e só então avança
+    for (let pg = 1; pg < 1000 && !fim; pg++) {
+      const ls = (await linhas(page)).filter((l) => !feitos.has(l.id));
+      if (!ls.length) break;
+      ls.forEach((l) => feitos.add(l.id));
+      const daJanela = TUDO ? ls : ls.filter((l) => { const d = dataBr(l.data); return !d || d >= limite; });
+      resumo.listados += daJanela.length;
+      if (!TUDO && daJanela.length < ls.length) fim = true;
+      for (const l of daJanela.filter((x) => !vistos.has(x.id.toLowerCase()))) {
+        if (resumo.novos >= LIMITE) { fim = true; break; }
+        resumo.novos++;
+        await processar(page, l, numeros);
+      }
+      if (fim) break;
+      const prox = page.getByRole("button", { name: /próxima página|next page/i }).first();
+      if (!(await prox.isEnabled().catch(() => false))) break;
+      await prox.click();
+      await page.waitForTimeout(3500);
+      if (pg % 10 === 0) { log(`página ${pg} · ${resumo.listados} vistos · ${resumo.salvos} gravados`); await site("/api/docusign/sessao", { state: await ctx.storageState() }).catch(() => {}); }
+    }
+    log(`${resumo.listados} envelopes concluídos ${TUDO ? "(todos)" : `nos últimos ${DIAS} dias`} · ${resumo.novos} novos lidos`);
     await site("/api/docusign/sessao", { state: await ctx.storageState() }).catch(() => {});
   } catch (e) {
     await print(page, "falha");
