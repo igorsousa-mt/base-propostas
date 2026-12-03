@@ -1,6 +1,6 @@
 /** Relê do Drive os PDFs das propostas que vieram do DocuSign e regrava na base com o leitor atual. */
 import { getDocumentProxy } from "unpdf";
-import { extractPages, parseProposta } from "../src/lib/parser";
+import { extractPages, parseProposta, PRACA_OUTRA_CORRETORA } from "../src/lib/parser";
 
 const SITE = (process.env.SITE_URL || "").replace(/\/$/, "");
 const TOKEN = process.env.INGEST_TOKEN || "";
@@ -39,6 +39,7 @@ await Promise.all(Array.from({ length: 4 }, async () => {
       const p = parseProposta(await extractPages(pdf));
       await pdf.loadingTask.destroy().catch(() => {});
       if (p.numero_proposta !== r.numero_proposta) throw new Error(`número lido ${p.numero_proposta} ≠ ${r.numero_proposta}`);
+      if (PRACA_OUTRA_CORRETORA.includes(p.praca_codigo)) { await site("/api/ingest", { removerNumeros: [p.numero_proposta] }); ok++; continue; }
       const j = await site("/api/ingest", { propostas: [{ dados: p, origem: "docusign" }] });
       if (j.erros?.length) throw new Error(j.erros.join("; "));
       ok++;

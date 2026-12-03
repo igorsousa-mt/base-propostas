@@ -11,7 +11,7 @@
 import { chromium, type Page } from "playwright";
 import { getDocumentProxy } from "unpdf";
 import fs from "node:fs";
-import { extractPages, parseProposta, type Proposta } from "../src/lib/parser";
+import { extractPages, parseProposta, PRACA_OUTRA_CORRETORA, type Proposta } from "../src/lib/parser";
 import { praca } from "../src/lib/pracas";
 
 const log = (...a: unknown[]) => console.log(new Date().toISOString().slice(11, 19), ...a);
@@ -217,6 +217,12 @@ async function gravar(l: Linha, buf: Uint8Array, numeros: Set<string>) {
       fs.writeFileSync(`erros/nao-pim-${l.id.slice(0, 8)}.pdf`, buf);
       await site("/api/ingest", { docusignVistos: [{ envelope_id: l.id, situacao: "nao_e_pim", assunto: l.nome }] });
       log(`ignorado (não parece proposta PIM): ${l.nome}`);
+      return;
+    }
+    if (PRACA_OUTRA_CORRETORA.includes(p.praca_codigo)) {
+      resumo.ignorados++;
+      await site("/api/ingest", { docusignVistos: [{ envelope_id: l.id, situacao: "outra_corretora", numero_proposta: p.numero_proposta, assunto: l.nome }] });
+      log(`ignorado (praça ${p.praca_codigo}, outra corretora): ${l.nome}`);
       return;
     }
     if (numeros.has(p.numero_proposta)) {

@@ -24,6 +24,23 @@ export async function POST(req: Request) {
       VALUES (${v.envelope_id}, ${v.situacao}, ${v.numero_proposta ?? null}, ${v.assunto ?? null})
       ON CONFLICT (envelope_id) DO UPDATE SET situacao = EXCLUDED.situacao, visto_em = now()`;
   }
+  // remove propostas de outra corretora
+  for (const n of (body.removerNumeros || []) as string[]) await sql`DELETE FROM propostas WHERE numero_proposta = ${n}`;
+  // correção única das praças digitadas errado
+  if (body.corrigirPracasDigitadas) {
+    const fix = async (de: string[], para: string) => {
+      const r = await sql`UPDATE propostas SET praca_codigo = ${para}, dados = jsonb_set(dados, '{praca_codigo}', to_jsonb(${para}::text)), updated_at = now()
+        WHERE praca_codigo = ANY(${de}) RETURNING id`;
+      return r.length;
+    };
+    const n1 = await fix(["152", "1567", "159", "165"], "156");
+    const n2 = await fix(["704", "753"], "735");
+    const n3 = await sql`UPDATE propostas SET praca_codigo = COALESCE(NULLIF(corretora_nome, ''), '9050'), corretora_nome = 'AMELS',
+        dados = jsonb_set(jsonb_set(dados, '{praca_codigo}', to_jsonb(COALESCE(NULLIF(corretora_nome, ''), '9050'))), '{corretora_nome}', '"AMELS"'), updated_at = now()
+      WHERE praca_codigo ~ '^[^0-9]+$' RETURNING id`;
+    const n4 = await sql`DELETE FROM propostas WHERE praca_codigo = '5418' RETURNING id`;
+    return NextResponse.json({ ok: true, para156: n1, para735: n2, trocadas: n3.length, removidas5418: n4.length });
+  }
   let atualizados = 0;
   for (const s of body.status || []) {
     const r = await sql`UPDATE propostas SET status = ${s.status}, planium_id = COALESCE(planium_id, ${s.planium_id ?? null}),

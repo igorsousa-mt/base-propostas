@@ -344,6 +344,18 @@ function completarDocusign(out: Proposta, odontoBenef: Beneficiario[]) {
   if (/^\d+$/.test(out.corretora_nome)) out.corretora_nome = "";
 }
 
+// ---------------------------------------------------------------- praça digitada errada (propostas preenchidas à mão)
+const PRACA_CORRIGIDA: Record<string, string> = { "152": "156", "1567": "156", "159": "156", "165": "156", "704": "735", "753": "735" };
+export const PRACA_OUTRA_CORRETORA = ["5418"];
+function corrigirPraca(out: Proposta) {
+  // código e nome da representação trocados ("AMELS" no lugar do código e "9050" no lugar do nome)
+  if (out.praca_codigo && !/\d/.test(out.praca_codigo) && /^\d{3,4}[A-Z]?$/.test(out.corretora_nome.trim())) {
+    [out.praca_codigo, out.corretora_nome] = [out.corretora_nome.trim(), out.praca_codigo];
+  }
+  const c = PRACA_CORRIGIDA[out.praca_codigo];
+  if (c) { out.avisos.push(`Praça ${out.praca_codigo} corrigida para ${c}`); out.praca_codigo = c; }
+}
+
 // ---------------------------------------------------------------- representante
 function parseRepresentante(p: Page, out: Proposta) {
   const linha = (re: RegExp) => {
@@ -489,6 +501,7 @@ export function parseProposta(pages: Page[]): Proposta {
   const rep = pages.find((p) => /Nome do vendedor:/i.test(pageText(p)));
   if (rep) parseRepresentante(rep, out);
   else out.avisos.push("Dados do representante não encontrados");
+  corrigirPraca(out);
 
   for (const p of pages) {
     const t = pageText(p);
