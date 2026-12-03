@@ -79,6 +79,8 @@ const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julh
 const REG_ANS_BENEF_RE = /\d{3}\.\d{3}\/\d{2}-\d/;
 // no modelo DocuSign o registro às vezes vem sem pontuação ("484252199")
 const REG_ANS_SOLTO_RE = /(?<![\d.\/-])(?:\d{9}|\d{3}\.\d{3}\/\d{3}|\d{3}\.\d{3}\/\d{2}\d)(?![\d.\/-])/;
+// registro com pontuação fora do padrão: "484.252-19-9", "484,252/19-9", "484.252.19/9"
+const REG_ANS_FLEX_RE = /(?<!\d)\d{3}[.,]\d{3}[.\/-]\d{2}[.\/-]\d(?!\d)/;
 const fmtReg = (d: string) => d.replace(/\D/g, "").replace(/^(\d{3})(\d{3})(\d{2})(\d)$/, "$1.$2/$3-$4");
 const fmtCpf = (d: string) => d.replace(/\D/g, "").replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, "$1.$2.$3-$4");
 
@@ -93,6 +95,12 @@ export const num = (s: string | undefined | null): number | null => {
 };
 
 const clean = (s: string) => s.replace(/\s+/g, " ").trim();
+// valor em dinheiro digitado à mão (DocuSign): "40853" sem vírgula = 408,53 (centavos colados)
+export const moeda = (s: string | undefined | null): number | null => {
+  const t = (s || "").replace(/R\$|\s/g, "");
+  if (/^\d{5,}$/.test(t)) return Number(t) / 100;
+  return num(t);
+};
 const norm = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
 
 function pageText(p: Page) {
@@ -242,13 +250,13 @@ function parseDadosDocusign(p: Page, pages: Page[], out: Proposta) {
   out.responsavel_cargo = em(541, 300);
   out.responsavel_telefone = em(527, 60, 300);
   out.responsavel_email = em(527, 300).toLowerCase();
-  const moeda = /^(R\$\s?)?\d{1,3}(\.\d{3})*,\d{2}$/;
-  const yVal = p.items.filter((i) => i.y > 415 && i.y < 470 && i.x > 440 && moeda.test(i.s.trim())).sort((a, b) => a.y - b.y)[0]?.y ?? 431;
+  const reMoeda = /^(R\$\s?)?(\d{1,3}(\.\d{3})*,\d{2}|\d+\.\d{2}|\d{5,})$/;
+  const yVal = p.items.filter((i) => i.y > 415 && i.y < 470 && i.x > 440 && reMoeda.test(i.s.trim())).sort((a, b) => a.y - b.y)[0]?.y ?? 431;
   const v = (x0: number, x1: number) => {
     const it = p.items.filter((i) => Math.abs(i.y - yVal) <= 6 && i.x >= x0 && i.x < x1 && /\d/.test(i.s)).sort((a, b) => a.x - b.x)[0];
     const t = it?.s.trim().replace(/^R\$\s*/, "") || "";
     // "2113.95" (ponto decimal) ou "2.113,95"
-    return /^\d+\.\d{2}$/.test(t) ? Number(t) : num(t);
+    return moeda(t);
   };
   // produtos oferecidos nas folhas 3/4: registro ANS → nome, segmentação, acomodação, fator moderador
   const produtos = new Map<string, Plano>();
@@ -273,7 +281,7 @@ function parseDadosDocusign(p: Page, pages: Page[], out: Proposta) {
         return l ? clean(pg.items.filter((i) => Math.abs(i.y - l.y) <= 3 && i.x > l.x + 60).sort((a, b) => a.x - b.x).map((i) => i.s).join(" ")) : "";
       };
       const regTxt = valorDe(/^C[óo]d\. ANS/i, lbl.y);
-      const reg = regTxt.match(REG_ANS_BENEF_RE)?.[0] || fmtReg(regTxt.match(/\d{9}/)?.[0] || "");
+      const reg = regTxt.match(REG_ANS_BENEF_RE)?.[0] || fmtReg(regTxt.match(REG_ANS_FLEX_RE)?.[0] || regTxt.match(/\d{9}/)?.[0] || "");
       const nome = valorDe(/^Nome Comercial/i, lbl.y);
       if (!reg || !nome || produtos.has(reg)) continue;
       const odonto = /ODONTO/i.test(nome);
@@ -376,17 +384,17 @@ function parseBeneficiarios(p: Page, out: Proposta, destino: Beneficiario[] = ou
   const C = { nome: 150 * k, nasc: 360 * k, ec: 410 * k, mae: 450 * k, reg: 650 * k, valor: 735 * k, car: 795 * k };
   // âncora = data de nascimento (às vezes colada no fim do nome quando o nome é longo)
   // data com ano de 4 dígitos, ou de 2 dígitos no modelo DocuSign ("28/04/88")
-  const ancoras = p.items.filter((i) => i.x >= C.nome - 10 && i.x < C.ec && /\d{2}\/\d{2}\/(\d{4}|\d{2}(?!\d))/.test(i.s));
+  const ancoras = p.items.filter((i) => i.x >= C.nome - 10 && i.x < C.ec && /\d{2}[\/.,-]\d{2}[\/.,-](\d{4}|\d{2}(?!\d))/.test(i.s) && !/^\d{3}\./.test(i.s.trim()));
   for (const c of ancoras.sort((a, b) => b.y - a.y)) {
     const r = p.items.filter((i) => Math.abs(i.y - c.y) <= 4).sort((a, b) => a.x - b.x);
     const col = (x0: number, x1: number) => clean(r.filter((i) => i.x >= x0 && i.x < x1).map((i) => i.s).join(" "));
     const cpfTxt = col(0, C.nome - 10);
     const cpf = cpfTxt.match(/\d{3}\.\d{3}\.\d{3}-\d{2}/)?.[0] || fmtCpf(cpfTxt.match(/(?<!\d)\d{11}(?!\d)/)?.[0] || "");
     const meio = col(C.nome - 10, C.mae);
-    const dm = meio.match(/^(.*?)\s*(\d{2}\/\d{2}\/(?:\d{4}|\d{2}))\s*([A-Z]{1,10})?\s*([A-Z])?$/);
+    const dm = meio.match(/^(.*?)\s*(\d{2}[\/.,-]\d{2}[\/.,-](?:\d{4}|\d{2}))\s*([A-Z]{1,10})?\s*([A-Z])?$/);
     if (!dm) continue;
-    const nome = clean(dm[1]);
-    let nasc = dm[2];
+    const nome = clean(dm[1]).replace(/\s+[TDSC]$/, "");
+    let nasc = dm[2].replace(/[.,-]/g, "/");
     if (nasc.length === 8) {
       const yy = Number(nasc.slice(6));
       nasc = nasc.slice(0, 6) + (yy > new Date().getFullYear() % 100 ? 1900 + yy : 2000 + yy);
@@ -394,17 +402,17 @@ function parseBeneficiarios(p: Page, out: Proposta, destino: Beneficiario[] = ou
     const ec = (dm[3] || dm[4] || "").slice(0, 1);
     let mae = col(C.mae, C.valor);
     let reg = "";
-    const rm = mae.match(REG_ANS_BENEF_RE) || mae.match(REG_ANS_SOLTO_RE);
+    const rm = mae.match(REG_ANS_BENEF_RE) || mae.match(REG_ANS_FLEX_RE) || mae.match(REG_ANS_SOLTO_RE);
     if (rm) {
       reg = fmtReg(rm[0]);
       mae = clean(mae.replace(rm[0], ""));
     }
     // linha válida de beneficiário tem nº de registro ANS ou valor na própria linha
-    if (!reg && num(col(C.valor, C.car)) == null) continue;
+    if (!reg && moeda(col(C.valor, C.car)) == null) continue;
     if (!nome || destino.some((b) => b.nome === nome && b.nascimento === nasc && (!cpf || !b.cpf || b.cpf === cpf))) continue;
     destino.push({
       cpf, nome, nascimento: nasc, estado_civil: ec, nome_mae: mae, registro_ans: reg,
-      valor: num(col(C.valor, C.car)),
+      valor: moeda(col(C.valor, C.car)),
       aproveitamento_carencia: col(C.car, 9999).replace(/[^SN]/gi, "").toUpperCase().slice(0, 1),
     });
   }
@@ -425,12 +433,12 @@ function parseBeneficiariosCabecalho(p: Page, hNasc: Item, destino: Beneficiario
     if (!nasc || !nome) continue;
     const cpfTxt = col(0, X.nome);
     const regTxt = col(X.reg, X.valor);
-    const reg = regTxt.match(REG_ANS_BENEF_RE)?.[0] || fmtReg(regTxt.match(/\d{9}/)?.[0] || "");
+    const reg = regTxt.match(REG_ANS_BENEF_RE)?.[0] || fmtReg(regTxt.match(REG_ANS_FLEX_RE)?.[0] || regTxt.match(/\d{9}/)?.[0] || "");
     if (destino.some((b) => b.nome === nome && b.nascimento === nasc)) continue;
     destino.push({
       cpf: cpfTxt.match(/\d{3}\.\d{3}\.\d{3}-\d{2}/)?.[0] || fmtCpf(cpfTxt.match(/\d{11}/)?.[0] || ""),
       nome, nascimento: nasc, estado_civil: col(X.ec, X.mae).slice(0, 1), nome_mae: col(X.mae, X.reg), registro_ans: reg,
-      valor: num(col(X.valor, X.car)), aproveitamento_carencia: col(X.car, 9999).replace(/[^SN]/gi, "").toUpperCase().slice(0, 1),
+      valor: moeda(col(X.valor, X.car)), aproveitamento_carencia: col(X.car, 9999).replace(/[^SN]/gi, "").toUpperCase().slice(0, 1),
     });
   }
 }
@@ -486,7 +494,7 @@ export function parseProposta(pages: Page[]): Proposta {
     const t = pageText(p);
     // página de beneficiários: paisagem, com nº de registro ANS por linha (modelos GNDI, Hapvida e Super Simples)
     const ehBenef = /BENEFICI[ÁA]RIOS\(AS\) COM TERMO/i.test(t) ||
-      (p.w > p.h && p.items.some((i) => i.x > p.w * 0.7 && (REG_ANS_BENEF_RE.test(i.s) || (ds && REG_ANS_SOLTO_RE.test(i.s.trim())))));
+      (p.w > p.h && p.items.some((i) => i.x > p.w * 0.7 && (REG_ANS_BENEF_RE.test(i.s) || (ds && (REG_ANS_SOLTO_RE.test(i.s.trim()) || REG_ANS_FLEX_RE.test(i.s.trim()))))));
     // DocuSign: a página de beneficiários do odonto repete as mesmas pessoas (não são vidas novas)
     if (ehBenef && ds && p.items.some((i) => /^ODONTOLOGIA$/i.test(i.s.trim()) && i.y > p.h * 0.8)) parseBeneficiarios(p, out, odontoBenef);
     else if (ehBenef) parseBeneficiarios(p, out);
