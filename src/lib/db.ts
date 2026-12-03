@@ -33,6 +33,15 @@ export function ensureSchema() {
       updated_at timestamptz DEFAULT now()
     )`;
     await sql`CREATE INDEX IF NOT EXISTS propostas_data_idx ON propostas (data_proposta DESC)`;
+    await sql`ALTER TABLE propostas ADD COLUMN IF NOT EXISTS envelope_id text UNIQUE`;
+    // envelopes do DocuSign já analisados (gravados, repetidos ou que não são PIM) — para não baixar de novo
+    await sql`CREATE TABLE IF NOT EXISTS docusign_vistos (
+      envelope_id text PRIMARY KEY,
+      situacao text,
+      numero_proposta text,
+      assunto text,
+      visto_em timestamptz DEFAULT now()
+    )`;
     await sql`CREATE INDEX IF NOT EXISTS propostas_praca_idx ON propostas (praca_codigo)`;
     await sql`CREATE INDEX IF NOT EXISTS propostas_vend_idx ON propostas (vendedor_codigo)`;
     await sql`CREATE TABLE IF NOT EXISTS individuais (
@@ -66,7 +75,8 @@ export function ensureSchema() {
 
 export type Ingest = {
   dados: Proposta;
-  origem?: "planium" | "manual" | "drive";
+  origem?: "planium" | "manual" | "drive" | "docusign";
+  envelope_id?: string | null;
   planium_id?: number | null;
   status?: string | null;
   data_vigencia?: string | null;
@@ -87,16 +97,17 @@ export async function upsertProposta(i: Ingest) {
   // mesma proposta do portal gravada antes com outro número: fica só a versão atual
   if (i.planium_id) await sql`DELETE FROM propostas WHERE planium_id = ${i.planium_id} AND numero_proposta <> ${p.numero_proposta}`;
   const rows = await sql`
-    INSERT INTO propostas (numero_proposta, planium_id, origem, praca_codigo, praca_nome, vendedor_codigo, vendedor_nome,
+    INSERT INTO propostas (numero_proposta, planium_id, envelope_id, origem, praca_codigo, praca_nome, vendedor_codigo, vendedor_nome,
       corretora_nome, data_proposta, data_vigencia, status, cnpj, razao_social, titular, total_vidas, valor_total, dados,
       drive_file_id, drive_url, arquivo_nome)
-    VALUES (${p.numero_proposta}, ${i.planium_id ?? null}, ${i.origem || "planium"}, ${p.praca_codigo || null}, ${pr.nome},
+    VALUES (${p.numero_proposta}, ${i.planium_id ?? null}, ${i.envelope_id ?? null}, ${i.origem || "planium"}, ${p.praca_codigo || null}, ${pr.nome},
       ${p.vendedor_codigo || null}, ${p.vendedor_nome || null}, ${p.corretora_nome || null},
       ${d(i.data_proposta) || d(p.data_proposta)}, ${d(i.data_vigencia)}, ${i.status ?? null}, ${p.cnpj || null},
       ${p.razao_social || null}, ${titular || null}, ${p.total_vidas}, ${p.valor_total}, ${JSON.stringify(p)},
       ${i.drive_file_id ?? null}, ${i.drive_url ?? null}, ${i.arquivo_nome ?? null})
     ON CONFLICT (numero_proposta) DO UPDATE SET
       planium_id = COALESCE(EXCLUDED.planium_id, propostas.planium_id),
+      envelope_id = COALESCE(EXCLUDED.envelope_id, propostas.envelope_id),
       origem = CASE WHEN EXCLUDED.planium_id IS NOT NULL THEN 'planium' ELSE propostas.origem END,
       praca_codigo = EXCLUDED.praca_codigo, praca_nome = EXCLUDED.praca_nome,
       vendedor_codigo = EXCLUDED.vendedor_codigo, vendedor_nome = EXCLUDED.vendedor_nome,

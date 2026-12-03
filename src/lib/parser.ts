@@ -76,6 +76,10 @@ export type Proposta = {
 
 const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const REG_ANS_BENEF_RE = /\d{3}\.\d{3}\/\d{2}-\d/;
+// no modelo DocuSign o registro às vezes vem sem pontuação ("484252199")
+const REG_ANS_SOLTO_RE = /(?<![\d.\/-])\d{9}(?![\d.\/-])/;
+const fmtReg = (d: string) => d.replace(/\D/g, "").replace(/^(\d{3})(\d{3})(\d{2})(\d)$/, "$1.$2/$3-$4");
+const fmtCpf = (d: string) => d.replace(/\D/g, "").replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, "$1.$2.$3-$4");
 
 export const num = (s: string | undefined | null): number | null => {
   if (!s) return null;
@@ -198,6 +202,78 @@ function parseDados(p: Page, out: Proposta) {
   out.valor_total = valor ? Math.round(valor * 100) / 100 : null;
 }
 
+// ---------------------------------------------------------------- modelo DocuSign (Super Simples preenchido)
+// Os valores ficam em posições fixas do formulário (folha 3), sem rótulo ao lado.
+type DsExtra = { valor_saude: number | null; valor_odonto: number | null; produtos: Map<string, Plano> };
+const dsExtra = new WeakMap<Proposta, DsExtra>();
+
+function parseDadosDocusign(p: Page, pages: Page[], out: Proposta) {
+  const em = (y: number, x0 = 0, x1 = 9999, tol = 4) =>
+    clean(p.items.filter((i) => Math.abs(i.y - y) <= tol && i.x >= x0 && i.x < x1 && i.s.trim() !== "4").sort((a, b) => a.x - b.x).map((i) => i.s).join(" "));
+  out.numero_proposta = p.items.find((i) => i.y > 790 && i.x > 420 && /^\d{5,}$/.test(i.s.trim()))?.s.trim() || "";
+  out.cnpj = em(736, 60, 400);
+  out.razao_social = em(723, 60, 600);
+  out.nome_fantasia = em(695, 60, 600);
+  out.endereco = em(653, 60, 600);
+  out.complemento = em(639, 60, 200);
+  out.bairro = em(639, 200, 450);
+  out.cep = em(639, 450);
+  out.cidade = em(625, 60, 250);
+  out.uf = em(625, 250, 330);
+  out.telefone_empresa = em(625, 330);
+  out.responsavel_nome = em(555, 60);
+  out.responsavel_cpf = fmtCpf(em(541, 60, 300)) || em(541, 60, 300);
+  out.responsavel_cargo = em(541, 300);
+  out.responsavel_telefone = em(527, 60, 300);
+  out.responsavel_email = em(527, 300).toLowerCase();
+  const v = (x0: number, x1: number) => num(em(431, x0, x1, 6));
+  // produtos oferecidos nas folhas 3/4: registro ANS → nome, segmentação, acomodação, fator moderador
+  const produtos = new Map<string, Plano>();
+  for (const pg of pages.slice(Math.max(0, pages.indexOf(p) - 1), pages.indexOf(p) + 3)) {
+    for (const r of pg.items.filter((i) => /^\d{3}\.\d{3}\/\d{2}-\d$/.test(i.s.trim()))) {
+      const perto = (dy: number) => clean(pg.items.filter((i) => Math.abs(i.y - (r.y - dy)) <= 4 && Math.abs(i.x - r.x) < 90).sort((a, b) => Math.abs(a.x - r.x) - Math.abs(b.x - r.x))[0]?.s || "");
+      const nome = perto(14);
+      if (!nome || produtos.has(r.s.trim())) continue;
+      const odonto = /ODONTO/i.test(nome);
+      produtos.set(r.s.trim(), {
+        tipo: odonto ? "ODONTO" : "SAUDE", nome, reg_ans: r.s.trim(),
+        segmentacao: perto(28), acomodacao: odonto ? "" : perto(41).replace(/^-$/, ""),
+        coparticipacao: odonto ? "" : perto(55), abrangencia: odonto ? "Nacional" : "Grupo de municípios", vidas: 0, valor: 0,
+      });
+    }
+  }
+  dsExtra.set(out, { valor_saude: v(60, 180), valor_odonto: v(180, 300), produtos });
+}
+
+function completarDocusign(out: Proposta, odontoBenef: Beneficiario[]) {
+  const ex = dsExtra.get(out);
+  if (!ex) return;
+  const add = (lista: Beneficiario[], tipo: Plano["tipo"]) => {
+    for (const b of lista) {
+      const base = ex.produtos.get(b.registro_ans);
+      const key = b.registro_ans || tipo;
+      let pl = out.planos.find((x) => x.tipo === tipo && (x.reg_ans || tipo) === key);
+      if (!pl) {
+        pl = base ? { ...base, tipo, vidas: 0, valor: 0 } : { tipo, nome: "", reg_ans: b.registro_ans, segmentacao: "", coparticipacao: "", acomodacao: "", abrangencia: "", vidas: 0, valor: 0 };
+        out.planos.push(pl);
+      }
+      pl.vidas = (pl.vidas || 0) + 1;
+      pl.valor = Math.round(((pl.valor || 0) + (b.valor || 0)) * 100) / 100;
+    }
+  };
+  add(out.beneficiarios, "SAUDE");
+  add(odontoBenef, "ODONTO");
+  if (!odontoBenef.length && ex.valor_odonto) {
+    const od = [...ex.produtos.values()].find((x) => x.tipo === "ODONTO");
+    if (od) out.planos.push({ ...od, vidas: out.beneficiarios.length || null, valor: ex.valor_odonto });
+  }
+  out.total_vidas = out.beneficiarios.length || odontoBenef.length || null;
+  const soma = out.planos.reduce((a, b) => a + (b.valor || 0), 0);
+  const total = (ex.valor_saude || 0) + (ex.valor_odonto || 0) || soma;
+  out.valor_total = total ? Math.round(total * 100) / 100 : null;
+  if (/^\d+$/.test(out.corretora_nome)) out.corretora_nome = "";
+}
+
 // ---------------------------------------------------------------- representante
 function parseRepresentante(p: Page, out: Proposta) {
   const linha = (re: RegExp) => {
@@ -230,7 +306,7 @@ function parseRepresentante(p: Page, out: Proposta) {
 }
 
 // ---------------------------------------------------------------- beneficiários
-function parseBeneficiarios(p: Page, out: Proposta) {
+function parseBeneficiarios(p: Page, out: Proposta, destino: Beneficiario[] = out.beneficiarios) {
   // Colunas pelo modelo paisagem (largura ≈ 884). Escala para outras larguras.
   const k = p.w / 883.89;
   const C = { nome: 150 * k, nasc: 360 * k, ec: 410 * k, mae: 450 * k, reg: 650 * k, valor: 735 * k, car: 795 * k };
@@ -239,7 +315,8 @@ function parseBeneficiarios(p: Page, out: Proposta) {
   for (const c of ancoras.sort((a, b) => b.y - a.y)) {
     const r = p.items.filter((i) => Math.abs(i.y - c.y) <= 4).sort((a, b) => a.x - b.x);
     const col = (x0: number, x1: number) => clean(r.filter((i) => i.x >= x0 && i.x < x1).map((i) => i.s).join(" "));
-    const cpf = col(0, C.nome - 10).match(/\d{3}\.\d{3}\.\d{3}-\d{2}/)?.[0] || "";
+    const cpfTxt = col(0, C.nome - 10);
+    const cpf = cpfTxt.match(/\d{3}\.\d{3}\.\d{3}-\d{2}/)?.[0] || fmtCpf(cpfTxt.match(/(?<!\d)\d{11}(?!\d)/)?.[0] || "");
     const meio = col(C.nome - 10, C.mae);
     const dm = meio.match(/^(.*?)\s*(\d{2}\/\d{2}\/\d{4})\s*([A-Z])?\s*([A-Z])?$/);
     if (!dm) continue;
@@ -248,15 +325,15 @@ function parseBeneficiarios(p: Page, out: Proposta) {
     const ec = dm[3] || dm[4] || "";
     let mae = col(C.mae, C.valor);
     let reg = "";
-    const rm = mae.match(REG_ANS_BENEF_RE);
+    const rm = mae.match(REG_ANS_BENEF_RE) || mae.match(REG_ANS_SOLTO_RE);
     if (rm) {
-      reg = rm[0];
+      reg = fmtReg(rm[0]);
       mae = clean(mae.replace(rm[0], ""));
     }
     // linha válida de beneficiário tem nº de registro ANS ou valor na própria linha
     if (!reg && num(col(C.valor, C.car)) == null) continue;
-    if (!nome || out.beneficiarios.some((b) => b.nome === nome && b.nascimento === nasc)) continue;
-    out.beneficiarios.push({
+    if (!nome || destino.some((b) => b.nome === nome && b.nascimento === nasc)) continue;
+    destino.push({
       cpf, nome, nascimento: nasc, estado_civil: ec, nome_mae: mae, registro_ans: reg,
       valor: num(col(C.valor, C.car)),
       aproveitamento_carencia: col(C.car, 9999).replace(/[^SN]/gi, "").toUpperCase().slice(0, 1),
@@ -300,9 +377,13 @@ export function parseProposta(pages: Page[]): Proposta {
   };
 
   const dados = pages.find((p) => find(p, /^Nome do plano$/i) && find(p, /^Reg\. ANS$/i));
+  // modelo "Contratação Super Simples" assinado no DocuSign (formulário preenchido, sem rótulos ao lado dos valores)
+  const ds = !dados ? pages.find((p) => find(p, /^03 - Dados do respons[áa]vel/i) && find(p, /^04 - Porte da Empresa/i)) : undefined;
   if (dados) parseDados(dados, out);
+  else if (ds) parseDadosDocusign(ds, pages, out);
   else out.avisos.push("Página de dados da empresa não encontrada");
 
+  const odontoBenef: Beneficiario[] = [];
   const rep = pages.find((p) => /Nome do vendedor:/i.test(pageText(p)));
   if (rep) parseRepresentante(rep, out);
   else out.avisos.push("Dados do representante não encontrados");
@@ -310,7 +391,11 @@ export function parseProposta(pages: Page[]): Proposta {
   for (const p of pages) {
     const t = pageText(p);
     // página de beneficiários: paisagem, com nº de registro ANS por linha (modelos GNDI, Hapvida e Super Simples)
-    if (/BENEFICI[ÁA]RIOS\(AS\) COM TERMO/i.test(t) || (p.w > p.h && p.items.some((i) => i.x > p.w * 0.7 && REG_ANS_BENEF_RE.test(i.s)))) parseBeneficiarios(p, out);
+    const ehBenef = /BENEFICI[ÁA]RIOS\(AS\) COM TERMO/i.test(t) ||
+      (p.w > p.h && p.items.some((i) => i.x > p.w * 0.7 && (REG_ANS_BENEF_RE.test(i.s) || (ds && REG_ANS_SOLTO_RE.test(i.s.trim())))));
+    // DocuSign: a página de beneficiários do odonto repete as mesmas pessoas (não são vidas novas)
+    if (ehBenef && ds && p.items.some((i) => /^ODONTOLOGIA$/i.test(i.s.trim()) && i.y > p.h * 0.8)) parseBeneficiarios(p, out, odontoBenef);
+    else if (ehBenef) parseBeneficiarios(p, out);
     if (/CONDI[ÇC][ÕO]ES DO PRODUTO DE ASSIST[ÊE]NCIA/i.test(t) && /CARACTER[ÍI]STICAS DO PRODUTO/i.test(t)) parseAssistencial(p, out);
   }
   if (!out.numero_proposta) {
@@ -319,6 +404,7 @@ export function parseProposta(pages: Page[]): Proposta {
       if (m) { out.numero_proposta = m[1]; break; }
     }
   }
+  if (ds) completarDocusign(out, odontoBenef);
   if (!out.beneficiarios.length) out.avisos.push("Nenhum beneficiário encontrado");
   if (out.total_vidas && out.beneficiarios.length && out.total_vidas !== out.beneficiarios.length)
     out.avisos.push(`Total de vidas (${out.total_vidas}) diferente do nº de beneficiários lidos (${out.beneficiarios.length})`);

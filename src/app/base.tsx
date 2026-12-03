@@ -221,7 +221,8 @@ export default function Base() {
                   </td>
                   <td className="px-3 py-2 font-mono text-xs">
                     {r.numero_proposta}
-                    {r.origem !== "planium" && <span className="ml-1 text-[10px] px-1 rounded bg-sky-50 text-sky-700 ring-1 ring-sky-200">anexada</span>}
+                    {r.origem === "docusign" ? <span className="ml-1 text-[10px] px-1 rounded bg-violet-50 text-violet-700 ring-1 ring-violet-200">DocuSign</span>
+                      : r.origem !== "planium" && <span className="ml-1 text-[10px] px-1 rounded bg-sky-50 text-sky-700 ring-1 ring-sky-200">anexada</span>}
                   </td>
                   <td className="px-3 py-2">{dataBR(r.data_proposta)}</td>
                   <td className="px-3 py-2 text-xs max-w-64" title={r.dados.planos.map((p) => p.nome).join(" + ")}>

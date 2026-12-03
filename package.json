@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "robo": "tsx robot/robo.mts"
+    "robo": "tsx robot/robo.mts",
+    "robo:docusign": "tsx robot/docusign.mts"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2",

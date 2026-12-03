@@ -5,6 +5,7 @@ const REPO = "igorsousa-mt/base-propostas";
 const ROBOS: Record<string, { arquivo: string; inputs: Record<string, string> }> = {
   propostas: { arquivo: "robo.yml", inputs: { modo: "diario" } },
   individual: { arquivo: "individual.yml", inputs: {} },
+  docusign: { arquivo: "docusign.yml", inputs: {} },
 };
 
 export async function GET(req: Request) {

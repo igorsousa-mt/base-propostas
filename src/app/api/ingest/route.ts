@@ -19,6 +19,11 @@ export async function POST(req: Request) {
       erros.push(`${p?.dados?.numero_proposta}: ${(e as Error).message}`);
     }
   }
+  for (const v of (body.docusignVistos || []) as { envelope_id: string; situacao: string; numero_proposta?: string; assunto?: string }[]) {
+    await sql`INSERT INTO docusign_vistos (envelope_id, situacao, numero_proposta, assunto)
+      VALUES (${v.envelope_id}, ${v.situacao}, ${v.numero_proposta ?? null}, ${v.assunto ?? null})
+      ON CONFLICT (envelope_id) DO UPDATE SET situacao = EXCLUDED.situacao, visto_em = now()`;
+  }
   let atualizados = 0;
   for (const s of body.status || []) {
     const r = await sql`UPDATE propostas SET status = ${s.status}, planium_id = COALESCE(planium_id, ${s.planium_id ?? null}),
@@ -39,6 +44,10 @@ export async function POST(req: Request) {
         AND (dados ? 'praca_codigo_pdf' OR praca_codigo IS DISTINCT FROM dados->>'praca_codigo')
       RETURNING id`;
     atualizados += r.length;
+  }
+  if (body.execucaoDocusign) {
+    await sql`INSERT INTO meta (chave, valor, atualizado) VALUES ('ultima_execucao_docusign', ${JSON.stringify(body.execucaoDocusign)}, now())
+      ON CONFLICT (chave) DO UPDATE SET valor = EXCLUDED.valor, atualizado = now()`;
   }
   if (body.execucao) {
     await sql`INSERT INTO meta (chave, valor, atualizado) VALUES ('ultima_execucao', ${JSON.stringify(body.execucao)}, now())

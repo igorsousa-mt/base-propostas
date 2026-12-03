@@ -6,6 +6,13 @@ import { ensureSchema, sql } from "@/lib/db";
 export async function GET(req: Request) {
   if (!isRobot(req)) return NextResponse.json({ error: "token inválido" }, { status: 401 });
   await ensureSchema();
+  if (new URL(req.url).searchParams.get("docusign")) {
+    const [base, vistos] = await Promise.all([
+      sql`SELECT numero_proposta, envelope_id FROM propostas`,
+      sql`SELECT envelope_id, situacao FROM docusign_vistos`,
+    ]);
+    return NextResponse.json({ numeros: base.map((r) => r.numero_proposta), envelopes: [...base.map((r) => r.envelope_id).filter(Boolean), ...vistos.map((r) => r.envelope_id)] });
+  }
   const rows = await sql`SELECT numero_proposta, planium_id, status, (drive_file_id IS NOT NULL) AS no_drive, drive_file_id FROM propostas`;
   return NextResponse.json(rows);
 }
