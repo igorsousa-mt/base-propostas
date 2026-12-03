@@ -1,0 +1,27 @@
+name: Reprocessar propostas DocuSign (do Drive)
+on:
+  workflow_dispatch:
+jobs:
+  reprocessar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx tsx robot/reprocessar-docusign.mts
+        env:
+          SITE_URL: ${{ secrets.SITE_URL }}
+          INGEST_TOKEN: ${{ secrets.INGEST_TOKEN }}
+          DRIVE_WEBAPP_URL: ${{ secrets.DRIVE_WEBAPP_URL }}
+          DRIVE_SECRET: ${{ secrets.DRIVE_SECRET }}
+          PARTES: "4"
+          PARTE: ${{ matrix.parte }}
+          NODE_OPTIONS: "--max-old-space-size=6144"

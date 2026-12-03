@@ -40,6 +40,7 @@ export type Assistencial = {
 export type Proposta = {
   numero_proposta: string;
   data_proposta: string | null; // aaaa-mm-dd
+  data_vigencia?: string | null; // aaaa-mm-dd (modelo DocuSign)
   // empresa contratante
   cnpj: string;
   razao_social: string;
@@ -221,6 +222,19 @@ function parseDadosDocusign(p: Page, pages: Page[], out: Proposta) {
   out.cidade = em(625, 60, 250);
   out.uf = em(625, 250, 330);
   out.telefone_empresa = em(625, 330);
+  // vigência: "01 DEZEMBRO 2026" na linha do campo Vigência
+  const mesV = p.items.find((i) => i.y > 445 && i.y < 475 && MESES.includes(norm(i.s.trim()).toLowerCase().replace("marco", "março")));
+  if (mesV) {
+    const dia = p.items.filter((i) => Math.abs(i.y - mesV.y) <= 3 && /^\d{1,2}$/.test(i.s.trim()) && i.x < mesV.x && i.x > mesV.x - 40).sort((a, b) => b.x - a.x)[0];
+    const ano = p.items.find((i) => Math.abs(i.y - mesV.y) <= 3 && /^20\d{2}$/.test(i.s.trim()) && i.x > mesV.x);
+    const mm = MESES.indexOf(norm(mesV.s.trim()).toLowerCase().replace("marco", "março")) + 1;
+    if (dia && ano) out.data_vigencia = `${ano.s.trim()}-${String(mm).padStart(2, "0")}-${dia.s.trim().padStart(2, "0")}`;
+  }
+  if (!out.data_vigencia) {
+    const lv = find(p, /^Vig[êe]ncia$/i);
+    const dt = lv && p.items.find((i) => Math.abs(i.y - lv.y) <= 18 && i.x > lv.x && /^\d{2}\/\d{2}\/\d{4}$/.test(i.s.trim()));
+    if (dt) { const [dd, mm, aa] = dt.s.trim().split("/"); out.data_vigencia = `${aa}-${mm}-${dd}`; }
+  }
   out.responsavel_nome = em(555, 60);
   out.responsavel_cpf = fmtCpf(em(541, 60, 300)) || em(541, 60, 300);
   out.responsavel_cargo = em(541, 300);
@@ -264,15 +278,29 @@ function parseDadosDocusign(p: Page, pages: Page[], out: Proposta) {
       });
     }
   }
+  if (out.endereco && !/\d/.test(out.endereco)) {
+    for (const pg of pages) {
+      const rua = pg.items.find((i) => i.y > 470 && i.y < 495 && norm(i.s.trim()) === norm(out.endereco));
+      const nro = rua && pg.items.find((i) => Math.abs(i.y - (rua.y - 17)) <= 4 && i.x < 120 && /^\d+[A-Z]?$/.test(i.s.trim()));
+      if (nro) { out.endereco = `${out.endereco}, ${nro.s.trim()}`; break; }
+    }
+  }
   dsExtra.set(out, { valor_saude: v(60, 180), valor_odonto: v(180, 300), produtos });
 }
 
 function completarDocusign(out: Proposta, odontoBenef: Beneficiario[]) {
   const ex = dsExtra.get(out);
   if (!ex) return;
+  const raiz = (r: string) => r.replace(/\D/g, "").slice(0, 8);
+  const acharProduto = (reg: string, tipo: Plano["tipo"]) =>
+    ex.produtos.get(reg) || [...ex.produtos.values()].find((x) => x.tipo === tipo && raiz(x.reg_ans) === raiz(reg) && raiz(reg).length === 8);
   const add = (lista: Beneficiario[], tipo: Plano["tipo"]) => {
     for (const b of lista) {
-      const base = ex.produtos.get(b.registro_ans);
+      const base = acharProduto(b.registro_ans, tipo);
+      if (base && base.reg_ans !== b.registro_ans) {
+        out.avisos.push(`Registro ANS ${b.registro_ans} de ${b.nome} corrigido para ${base.reg_ans} (digitado errado na proposta)`);
+        b.registro_ans = base.reg_ans;
+      }
       const key = b.registro_ans || tipo;
       let pl = out.planos.find((x) => x.tipo === tipo && (x.reg_ans || tipo) === key);
       if (!pl) {
