@@ -1,6 +1,6 @@
 /** Relê do Drive os PDFs das propostas que vieram do DocuSign e regrava na base com o leitor atual. */
 import { getDocumentProxy } from "unpdf";
-import { extractPages, parseProposta, PRACA_OUTRA_CORRETORA } from "../src/lib/parser";
+import { extractPages, parsePropostas, PRACA_OUTRA_CORRETORA } from "../src/lib/parser";
 
 const SITE = (process.env.SITE_URL || "").replace(/\/$/, "");
 const TOKEN = process.env.INGEST_TOKEN || "";
@@ -26,7 +26,9 @@ async function baixar(id: string) {
   throw new Error("drive");
 }
 
-const todos = ((await site("/api/existing")) as { numero_proposta: string; origem: string; drive_file_id: string }[])
+const base = (await site("/api/existing")) as { numero_proposta: string; origem: string; drive_file_id: string; drive_url?: string; arquivo_nome?: string }[];
+const numeros = new Set(base.map((r) => r.numero_proposta));
+const todos = base
   .filter((r) => r.origem === "docusign" && r.drive_file_id)
   .filter((_, i) => i % PARTES === PARTE);
 log(`${todos.length} propostas DocuSign para reler`);
@@ -36,12 +38,30 @@ await Promise.all(Array.from({ length: 4 }, async () => {
   for (let r = fila.shift(); r; r = fila.shift()) {
     try {
       const pdf = await getDocumentProxy(await baixar(r.drive_file_id));
-      const p = parseProposta(await extractPages(pdf));
+      const lidas = parsePropostas(await extractPages(pdf));
       await pdf.loadingTask.destroy().catch(() => {});
-      if (p.numero_proposta !== r.numero_proposta) throw new Error(`número lido ${p.numero_proposta} ≠ ${r.numero_proposta}`);
+      let p = lidas.find((x) => x.numero_proposta === r.numero_proposta);
+      // número lido errado na carga anterior (ex.: "83235O"): troca o registro pelo número certo
+      if (!p && lidas.length === 1 && lidas[0].numero_proposta && !numeros.has(lidas[0].numero_proposta)) {
+        p = lidas[0];
+        await site("/api/ingest", { removerNumeros: [r.numero_proposta] });
+        await site("/api/ingest", { propostas: [{ dados: p, origem: "docusign", status: "assinada", drive_file_id: r.drive_file_id, drive_url: r.drive_url || null, arquivo_nome: r.arquivo_nome || null }] });
+        numeros.add(p.numero_proposta);
+        log(`${r.numero_proposta} → ${p.numero_proposta} (número corrigido)`);
+        ok++;
+        continue;
+      }
+      if (!p) throw new Error(`número lido ${lidas.map((x) => x.numero_proposta).join("/")} ≠ ${r.numero_proposta}`);
       if (PRACA_OUTRA_CORRETORA.includes(p.praca_codigo)) { await site("/api/ingest", { removerNumeros: [p.numero_proposta] }); ok++; continue; }
-      const j = await site("/api/ingest", { propostas: [{ dados: p, origem: "docusign" }] });
+      // demais propostas do mesmo envelope que ainda não estão na base
+      const extras = lidas.filter((x) => x !== p && x.numero_proposta && !numeros.has(x.numero_proposta) && !PRACA_OUTRA_CORRETORA.includes(x.praca_codigo));
+      extras.forEach((x) => numeros.add(x.numero_proposta));
+      const j = await site("/api/ingest", { propostas: [
+        { dados: p, origem: "docusign" },
+        ...extras.map((x) => ({ dados: x, origem: "docusign", status: "assinada", drive_file_id: r.drive_file_id, drive_url: r.drive_url || `https://drive.google.com/file/d/${r.drive_file_id}/view`, arquivo_nome: r.arquivo_nome })),
+      ] });
       if (j.erros?.length) throw new Error(j.erros.join("; "));
+      if (extras.length) log(`+ ${extras.map((x) => x.numero_proposta).join(", ")} (mesmo envelope de ${r.numero_proposta})`);
       ok++;
     } catch (e) { erro++; log(`✖ ${r.numero_proposta}: ${(e as Error).message}`); }
   }

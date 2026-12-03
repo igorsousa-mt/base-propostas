@@ -221,7 +221,8 @@ const dsExtra = new WeakMap<Proposta, DsExtra>();
 function parseDadosDocusign(p: Page, pages: Page[], out: Proposta) {
   const em = (y: number, x0 = 0, x1 = 9999, tol = 4) =>
     clean(p.items.filter((i) => Math.abs(i.y - y) <= tol && i.x >= x0 && i.x < x1 && i.s.trim() !== "4").sort((a, b) => a.x - b.x).map((i) => i.s).join(" "));
-  out.numero_proposta = p.items.find((i) => i.y > 790 && i.x > 420 && /^\d{5,}$/.test(i.s.trim()))?.s.trim() || "";
+  // às vezes o número vem digitado com a letra O no lugar do zero ("83235O")
+  out.numero_proposta = (p.items.find((i) => i.y > 790 && i.x > 420 && /^[\dO]{5,}$/i.test(i.s.trim()) && /\d{4}/.test(i.s))?.s.trim() || "").replace(/o/gi, "0");
   out.cnpj = em(736, 60, 400);
   out.razao_social = em(723, 60, 600);
   out.nome_fantasia = em(695, 60, 600);
@@ -283,13 +284,17 @@ function parseDadosDocusign(p: Page, pages: Page[], out: Proposta) {
       const regTxt = valorDe(/^C[óo]d\. ANS/i, lbl.y);
       const reg = regTxt.match(REG_ANS_BENEF_RE)?.[0] || fmtReg(regTxt.match(REG_ANS_FLEX_RE)?.[0] || regTxt.match(/\d{9}/)?.[0] || "");
       const nome = valorDe(/^Nome Comercial/i, lbl.y);
-      if (!reg || !nome || produtos.has(reg)) continue;
+      // "Nº de Vidas" preenchido indica o produto contratado
+      const nv = pg.items.filter((i) => /^N[ºo°] de Vidas/i.test(i.s.trim()) && i.y < lbl.y && i.y > lbl.y - 170 && Math.abs(i.x - lbl.x) < 40).sort((a, b) => b.y - a.y)[0];
+      const qtd = nv ? Number(pg.items.find((i) => Math.abs(i.y - nv.y) <= 3 && i.x > nv.x + 30 && i.x < nv.x + 200 && /^\d{1,3}$/.test(i.s.trim()))?.s.trim() || 0) : 0;
+      if (reg && produtos.has(reg)) { if (qtd) produtos.get(reg)!.vidas = qtd; continue; }
+      if (!reg || !nome) continue;
       const odonto = /ODONTO/i.test(nome);
       const cap = (t: string) => t.toLowerCase().replace(/(^|[\s+/])\S/g, (m) => m.toUpperCase());
       produtos.set(reg, {
         tipo: odonto ? "ODONTO" : "SAUDE", nome, reg_ans: reg, segmentacao: cap(valorDe(/^Segmenta/i, lbl.y)),
         acomodacao: cap(valorDe(/^Acomoda/i, lbl.y)).replace(/^-$/, ""), coparticipacao: valorDe(/^Fator Moderador/i, lbl.y),
-        abrangencia: cap(valorDe(/^Abrang/i, lbl.y)), vidas: 0, valor: 0,
+        abrangencia: cap(valorDe(/^Abrang/i, lbl.y)), vidas: qtd, valor: 0,
       });
     }
   }
@@ -309,8 +314,12 @@ function completarDocusign(out: Proposta, odontoBenef: Beneficiario[]) {
   const raiz = (r: string) => r.replace(/\D/g, "").slice(0, 8);
   const acharProduto = (reg: string, tipo: Plano["tipo"]) =>
     ex.produtos.get(reg) || [...ex.produtos.values()].find((x) => x.tipo === tipo && raiz(x.reg_ans) === raiz(reg) && raiz(reg).length === 8);
+  // beneficiário sem registro ANS na linha: usa o produto marcado com "Nº de Vidas" (se só houver um)
+  const marcados = (tipo: Plano["tipo"]) => [...ex.produtos.values()].filter((x) => x.tipo === tipo && (x.vidas || 0) > 0);
   const add = (lista: Beneficiario[], tipo: Plano["tipo"]) => {
+    const m = marcados(tipo);
     for (const b of lista) {
+      if (!b.registro_ans && m.length === 1) b.registro_ans = m[0].reg_ans;
       const base = acharProduto(b.registro_ans, tipo);
       if (base && base.reg_ans !== b.registro_ans) {
         out.avisos.push(`Registro ANS ${b.registro_ans} de ${b.nome} corrigido para ${base.reg_ans} (digitado errado na proposta)`);
@@ -396,17 +405,17 @@ function parseBeneficiarios(p: Page, out: Proposta, destino: Beneficiario[] = ou
   const C = { nome: 150 * k, nasc: 360 * k, ec: 410 * k, mae: 450 * k, reg: 650 * k, valor: 735 * k, car: 795 * k };
   // âncora = data de nascimento (às vezes colada no fim do nome quando o nome é longo)
   // data com ano de 4 dígitos, ou de 2 dígitos no modelo DocuSign ("28/04/88")
-  const ancoras = p.items.filter((i) => i.x >= C.nome - 10 && i.x < C.ec && /\d{2}[\/.,-]\d{2}[\/.,-](\d{4}|\d{2}(?!\d))/.test(i.s) && !/^\d{3}\./.test(i.s.trim()));
+  const ancoras = p.items.filter((i) => i.x >= C.nome - 10 && i.x < C.ec && /\d{2}[\/.,-]{1,2}\d{2}[\/.,-]{1,2}(\d{4}|\d{2}(?!\d))/.test(i.s) && !/^\d{3}\./.test(i.s.trim()));
   for (const c of ancoras.sort((a, b) => b.y - a.y)) {
     const r = p.items.filter((i) => Math.abs(i.y - c.y) <= 4).sort((a, b) => a.x - b.x);
     const col = (x0: number, x1: number) => clean(r.filter((i) => i.x >= x0 && i.x < x1).map((i) => i.s).join(" "));
     const cpfTxt = col(0, C.nome - 10);
     const cpf = cpfTxt.match(/\d{3}\.\d{3}\.\d{3}-\d{2}/)?.[0] || fmtCpf(cpfTxt.match(/(?<!\d)\d{11}(?!\d)/)?.[0] || "");
     const meio = col(C.nome - 10, C.mae);
-    const dm = meio.match(/^(.*?)\s*(\d{2}[\/.,-]\d{2}[\/.,-](?:\d{4}|\d{2}))\s*([A-Z]{1,10})?\s*([A-Z])?$/);
+    const dm = meio.match(/^(.*?)\s*(\d{2}[\/.,-]{1,2}\d{2}[\/.,-]{1,2}(?:\d{4}|\d{2}))\s*([A-Z]{1,10})?\s*([A-Z])?$/);
     if (!dm) continue;
     const nome = clean(dm[1]).replace(/\s+[TDSC]$/, "");
-    let nasc = dm[2].replace(/[.,-]/g, "/");
+    let nasc = dm[2].replace(/[\/.,-]+/g, "/");
     if (nasc.length === 8) {
       const yy = Number(nasc.slice(6));
       nasc = nasc.slice(0, 6) + (yy > new Date().getFullYear() % 100 ? 1900 + yy : 2000 + yy);
@@ -507,7 +516,10 @@ export function parseProposta(pages: Page[]): Proposta {
     const t = pageText(p);
     // página de beneficiários: paisagem, com nº de registro ANS por linha (modelos GNDI, Hapvida e Super Simples)
     const ehBenef = /BENEFICI[ÁA]RIOS\(AS\) COM TERMO/i.test(t) ||
-      (p.w > p.h && p.items.some((i) => i.x > p.w * 0.7 && (REG_ANS_BENEF_RE.test(i.s) || (ds && (REG_ANS_SOLTO_RE.test(i.s.trim()) || REG_ANS_FLEX_RE.test(i.s.trim()))))));
+      (p.w > p.h && p.items.some((i) => i.x > p.w * 0.7 && (REG_ANS_BENEF_RE.test(i.s) || (ds && (REG_ANS_SOLTO_RE.test(i.s.trim()) || REG_ANS_FLEX_RE.test(i.s.trim())))))) ||
+      // DocuSign com a coluna de registro ANS em branco: data de nascimento + valor na mesma linha
+      (!!ds && p.w > p.h && p.items.some((v) => v.x > p.w * 0.75 && /^\d{1,3}(\.\d{3})*,\d{2}$/.test(v.s.trim()) &&
+        p.items.some((d) => Math.abs(d.y - v.y) <= 4 && d.x < p.w * 0.5 && /\d{2}[\/.-]\d{2}[\/.-]\d{2,4}/.test(d.s))));
     // DocuSign: a página de beneficiários do odonto repete as mesmas pessoas (não são vidas novas)
     if (ehBenef && ds && p.items.some((i) => /^ODONTOLOGIA$/i.test(i.s.trim()) && i.y > p.h * 0.8)) parseBeneficiarios(p, out, odontoBenef);
     else if (ehBenef) parseBeneficiarios(p, out);
@@ -524,6 +536,24 @@ export function parseProposta(pages: Page[]): Proposta {
   if (out.total_vidas && out.beneficiarios.length && out.total_vidas !== out.beneficiarios.length)
     out.avisos.push(`Total de vidas (${out.total_vidas}) diferente do nº de beneficiários lidos (${out.beneficiarios.length})`);
   return out;
+}
+
+/** Um envelope DocuSign pode trazer mais de uma proposta no mesmo PDF (ex.: 828562 + 828563).
+ *  Separa pelo início de cada proposta e lê cada uma; nos demais casos devolve só uma. */
+export function parsePropostas(pages: Page[]): Proposta[] {
+  const ehDados = (p: Page) => !!(find(p, /^03 - Dados do respons[áa]vel/i) && find(p, /^04 - Porte da Empresa/i));
+  const numero = (p: Page) => (p.items.filter((i) => i.y > 790 && /^[\dO]{5,}$/i.test(i.s.trim()) && /\d{4}/.test(i.s)).map((i) => i.s.trim())[0] || "").replace(/o/gi, "0");
+  const idx: number[] = [];
+  let ult = "";
+  pages.forEach((p, i) => {
+    if (!ehDados(p)) return;
+    const n = numero(p);
+    if (n && n !== ult) { idx.push(i); ult = n; }
+  });
+  if (idx.length < 2) return [parseProposta(pages)];
+  const off = idx[0];
+  const ini = idx.map((i) => i - off);
+  return ini.map((a, k) => parseProposta(pages.slice(a, k + 1 < ini.length ? ini[k + 1] : pages.length)));
 }
 
 /** Extrai as páginas com pdf.js (funciona no navegador e no Node via unpdf). */

@@ -11,7 +11,7 @@
 import { chromium, type Page } from "playwright";
 import { getDocumentProxy } from "unpdf";
 import fs from "node:fs";
-import { extractPages, parseProposta, PRACA_OUTRA_CORRETORA, type Proposta } from "../src/lib/parser";
+import { extractPages, parsePropostas, PRACA_OUTRA_CORRETORA, type Proposta } from "../src/lib/parser";
 import { praca } from "../src/lib/pracas";
 
 const log = (...a: unknown[]) => console.log(new Date().toISOString().slice(11, 19), ...a);
@@ -61,7 +61,7 @@ async function drive(body: Record<string, unknown>) {
 async function ler(buf: Uint8Array) {
   const pdf = await getDocumentProxy(buf);
   try {
-    return parseProposta(await extractPages(pdf));
+    return parsePropostas(await extractPages(pdf));
   } finally {
     await pdf.cleanup().catch(() => {});
     await pdf.loadingTask.destroy().catch(() => {});
@@ -210,8 +210,17 @@ async function processar(page: Page, l: Linha, numeros: Set<string>) {
 }
 
 async function gravar(l: Linha, buf: Uint8Array, numeros: Set<string>) {
+  let lidas: Proposta[];
+  try { lidas = await ler(buf.slice()); } catch (err) {
+    resumo.erros.push(`${l.nome}: ${(err as Error).message.split("\n")[0]}`);
+    return;
+  }
+  // envelope com mais de uma proposta: cada uma vira um registro (o envelope fica com a primeira)
+  for (const [k, p] of lidas.entries()) await gravarUma(l, buf, numeros, p, k === 0 ? l.id : null);
+}
+
+async function gravarUma(l: Linha, buf: Uint8Array, numeros: Set<string>, p: Proposta, envelope: string | null) {
   try {
-    const p = await ler(buf.slice());
     if (!p.numero_proposta || /empresa não encontrada/i.test(p.avisos.join(" "))) {
       resumo.ignorados++;
       fs.writeFileSync(`erros/nao-pim-${l.id.slice(0, 8)}.pdf`, buf);
@@ -238,7 +247,7 @@ async function gravar(l: Linha, buf: Uint8Array, numeros: Set<string>) {
     const nome = nomeArquivo(p);
     const up = await drive({ action: "upload", pasta: praca(p.praca_codigo).pasta, nome, numero: p.numero_proposta, base64: Buffer.from(buf).toString("base64") });
     const r = await site("/api/ingest", {
-      propostas: [{ dados: p, origem: "docusign", envelope_id: l.id, status: "assinada", drive_file_id: up.id, drive_url: up.url, arquivo_nome: nome }],
+      propostas: [{ dados: p, origem: "docusign", envelope_id: envelope, status: "assinada", drive_file_id: up.id, drive_url: up.url, arquivo_nome: nome }],
       docusignVistos: [{ envelope_id: l.id, situacao: "gravada", numero_proposta: p.numero_proposta, assunto: l.nome }],
     });
     if (r.erros?.length) throw new Error(r.erros.join("; "));
