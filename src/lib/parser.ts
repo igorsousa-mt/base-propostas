@@ -354,7 +354,7 @@ function completarDocusign(out: Proposta, odontoBenef: Beneficiario[]) {
 }
 
 // ---------------------------------------------------------------- praça digitada errada (propostas preenchidas à mão)
-const PRACA_CORRIGIDA: Record<string, string> = { "152": "156", "1567": "156", "159": "156", "165": "156", "704": "735", "753": "735", "498A": "49A8" };
+const PRACA_CORRIGIDA: Record<string, string> = { "152": "156", "1567": "156", "159": "156", "165": "156", "704": "735", "753": "735", "498A": "49A8", "9060": "9050", "105": "156", "175": "156", "597": "735" };
 export const PRACA_OUTRA_CORRETORA = ["5418"];
 function corrigirPraca(out: Proposta) {
   // código e nome da representação trocados ("AMELS" no lugar do código e "9050" no lugar do nome)
@@ -372,7 +372,9 @@ function parseRepresentante(p: Page, out: Proposta) {
     if (!lbl) return null;
     const cod = p.items.filter((i) => /^C[óo]digo:?$/i.test(i.s.trim()) && Math.abs(i.y - lbl.y) <= 4)[0];
     const rub = p.items.find((i) => /R[úu]brica/i.test(i.s) && Math.abs(i.y - lbl.y) <= 4);
-    const vals = p.items.filter((i) => i !== lbl && i !== cod && i !== rub && i.y <= lbl.y + 4 && i.y >= lbl.y - 9 && !/:\s*$/.test(i.s.trim()));
+    // campo corrigido no DocuSign: o valor novo é escrito por cima do antigo, na mesma posição — vale o último
+    const sobreposto = (i: Item) => { const k = p.items.indexOf(i); return p.items.some((j, m) => m > k && j.s.trim() && Math.abs(j.x - i.x) < 3 && Math.abs(j.y - i.y) < 3); };
+    const vals = p.items.filter((i) => i !== lbl && i !== cod && i !== rub && i.y <= lbl.y + 4 && i.y >= lbl.y - 9 && !/:\s*$/.test(i.s.trim()) && !sobreposto(i));
     const xc = cod ? cod.x : 380;
     const nome = clean(vals.filter((i) => i.x > lbl.x + 40 && i.x < xc - 5).sort((a, b) => a.x - b.x).map((i) => i.s).join(" "));
     const codigo = clean(vals.filter((i) => i.x >= xc - 5 && (!rub || i.x < rub.x - 5) && i.x < 520).map((i) => i.s).join(" ")).replace(/^C[óo]digo:?\s*/i, "");

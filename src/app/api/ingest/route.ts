@@ -33,14 +33,15 @@ export async function POST(req: Request) {
         WHERE praca_codigo = ANY(${de}) RETURNING id`;
       return r.length;
     };
-    const n1 = await fix(["152", "1567", "159", "165"], "156");
-    const n2 = await fix(["704", "753"], "735");
+    const n1 = await fix(["152", "1567", "159", "165", "105", "175"], "156");
+    const n2 = await fix(["704", "753", "597", "1577190", "578", "375"], "735");
     await fix(["498A"], "49A8");
+    const n5 = await fix(["9060"], "9050");
     const n3 = await sql`UPDATE propostas SET praca_codigo = COALESCE(NULLIF(corretora_nome, ''), '9050'), corretora_nome = 'AMELS',
         dados = jsonb_set(jsonb_set(dados, '{praca_codigo}', to_jsonb(COALESCE(NULLIF(corretora_nome, ''), '9050'))), '{corretora_nome}', '"AMELS"'), updated_at = now()
       WHERE praca_codigo ~ '^[^0-9]+$' RETURNING id`;
     const n4 = await sql`DELETE FROM propostas WHERE praca_codigo = '5418' RETURNING id`;
-    return NextResponse.json({ ok: true, para156: n1, para735: n2, trocadas: n3.length, removidas5418: n4.length });
+    return NextResponse.json({ ok: true, para156: n1, para735: n2, trocadas: n3.length, removidas5418: n4.length, para9050: n5 });
   }
   let atualizados = 0;
   for (const s of body.status || []) {
