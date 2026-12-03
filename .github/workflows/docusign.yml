@@ -73,11 +73,11 @@ jobs:
     needs: docusign
     if: ${{ always() && inputs.tudo }}
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 330
     strategy:
       fail-fast: false
       matrix:
-        parte: [0, 1, 2, 3]
+        parte: [0, 1, 2, 3, 4, 5, 6, 7]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -91,6 +91,6 @@ jobs:
           INGEST_TOKEN: ${{ secrets.INGEST_TOKEN }}
           DRIVE_WEBAPP_URL: ${{ secrets.DRIVE_WEBAPP_URL }}
           DRIVE_SECRET: ${{ secrets.DRIVE_SECRET }}
-          PARTES: "4"
+          PARTES: "8"
           PARTE: ${{ matrix.parte }}
           NODE_OPTIONS: "--max-old-space-size=6144"
