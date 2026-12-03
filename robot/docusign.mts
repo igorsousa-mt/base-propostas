@@ -273,7 +273,7 @@ async function main() {
     // página por página: lê a lista, baixa os novos dessa página e só então avança
     for (let pg = 1; pg < 1000 && !fim; pg++) {
       const ls = (await linhas(page)).filter((l) => !feitos.has(l.id));
-      if (!ls.length) break;
+      // página já vista (ex.: depois de recarregar a lista voltou ao início): só avança
       ls.forEach((l) => feitos.add(l.id));
       const minha = !TUDO || PARTES === 1 || (pg - 1) % PARTES === PARTE;
       const daJanela = !minha ? [] : TUDO ? ls : ls.filter((l) => { const d = dataBr(l.data); return !d || d >= limite; });
