@@ -152,7 +152,16 @@ async function entrar(page: Page) {
 type Linha = { id: string; nome: string; data: string };
 
 async function linhas(page: Page): Promise<Linha[]> {
-  await page.locator('[data-qa^="manage-envelopes-list.row."]').first().waitFor({ timeout: 60000 });
+  // a lista às vezes demora ou trava: espera, e se não vier recarrega a página (até 3 vezes)
+  for (let t = 0; ; t++) {
+    try { await page.locator('[data-qa^="manage-envelopes-list.row."]').first().waitFor({ timeout: 60000 }); break; }
+    catch (e) {
+      if (t >= 2) throw e;
+      log("lista não carregou — recarregando");
+      await page.reload({ waitUntil: "domcontentloaded" }).catch(() => {});
+      await page.waitForTimeout(5000);
+    }
+  }
   return page.$$eval('[data-qa^="manage-envelopes-list.row."]', (trs) =>
     trs.map((tr) => {
       const id = (tr.getAttribute("data-qa") || "").replace("manage-envelopes-list.row.", "");
