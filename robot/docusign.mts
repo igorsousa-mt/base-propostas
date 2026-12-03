@@ -139,7 +139,18 @@ async function main() {
   }
   resumo.listados = envs.length;
   log(`${envs.length} envelopes concluídos desde ${desde}`);
-  if (TESTE) { envs.slice(0, 10).forEach((e) => log(e.envelopeId, e.completedDateTime, e.emailSubject)); return; }
+  if (TESTE) {
+    envs.slice(0, 10).forEach((e) => log(e.envelopeId, e.completedDateTime, e.emailSubject));
+    // chamadas de teste exigidas pelo Go-Live (≥ 20 chamadas bem-sucedidas na conta de desenvolvedor)
+    let ok = 0;
+    for (let i = 0; i < 25; i++) {
+      await ds(tk, `${api}/envelopes?${new URLSearchParams({ from_date: desde, status: "completed", count: "10" })}`);
+      ok++;
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+    log(`${ok} chamadas de teste OK`);
+    return;
+  }
 
   const ja = (await site("/api/existing?docusign=1")) as { numeros: string[]; envelopes: string[] };
   const numeros = new Set(ja.numeros);
