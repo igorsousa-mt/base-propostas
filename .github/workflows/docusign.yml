@@ -11,6 +11,11 @@ on:
         description: "Ler de novo os envelopes que foram pulados como 'não é PIM'"
         type: boolean
         default: false
+      partes:
+        description: "Carga histórica em paralelo: quantas máquinas"
+        type: choice
+        default: "1"
+        options: ["1", "4", "6", "8"]
       limite:
         description: "Máximo de envelopes nesta execução (vazio = sem limite)"
         default: ""
@@ -23,6 +28,10 @@ jobs:
   docusign:
     runs-on: ubuntu-latest
     timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: ${{ fromJSON(inputs.partes == '8' && '[0,1,2,3,4,5,6,7]' || inputs.partes == '6' && '[0,1,2,3,4,5]' || inputs.partes == '4' && '[0,1,2,3]' || '[0]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -48,11 +57,13 @@ jobs:
           TUDO: ${{ inputs.tudo && '1' || '' }}
           LIMITE: ${{ inputs.limite }}
           REVER: ${{ inputs.rever && '1' || '' }}
+          PARTES: ${{ inputs.partes || '1' }}
+          PARTE: ${{ matrix.parte }}
           NODE_OPTIONS: "--max-old-space-size=6144"
       - name: Prints de erro
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: prints-docusign
+          name: prints-docusign-${{ matrix.parte }}
           path: erros/
           if-no-files-found: ignore

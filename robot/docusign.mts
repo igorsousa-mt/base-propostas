@@ -25,6 +25,10 @@ const DIAS = Number(process.env.DIAS || 15);
 const TUDO = !!process.env.TUDO;
 const LIMITE = Number(process.env.LIMITE || 0) || Infinity;
 const REVER = !!process.env.REVER;
+// carga histórica em paralelo: PARTES máquinas, cada uma cuida das páginas pg % PARTES === PARTE
+const PARTES = Math.max(1, Number(process.env.PARTES || 1));
+const PARTE = Number(process.env.PARTE || 0);
+const PARALELO = Number(process.env.PARALELO || 3); // leituras/envios ao Drive simultâneos
 const LISTA = "https://apps.docusign.com/send/documents?label=completed";
 const MESES = ["janeiro", "fevereiro", "marco", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const resumo = { listados: 0, novos: 0, salvos: 0, repetidos: 0, ignorados: 0, erros: [] as string[], avisos: [] as string[] };
@@ -178,9 +182,26 @@ async function baixar(page: Page, l: Linha): Promise<Uint8Array> {
   return buf;
 }
 
+const fila: Promise<void>[] = [];
 async function processar(page: Page, l: Linha, numeros: Set<string>) {
+  let buf: Uint8Array;
   try {
-    const buf = await baixar(page, l);
+    buf = await baixar(page, l);
+  } catch (err) {
+    resumo.erros.push(`${l.nome}: ${(err as Error).message.split("\n")[0]}`);
+    log(`✖ ${l.nome}: ${(err as Error).message.split("\n")[0]}`);
+    await print(page, `env-${l.id.slice(0, 8)}`);
+    await page.keyboard.press("Escape").catch(() => {});
+    return;
+  }
+  // leitura + Drive + base em segundo plano, enquanto o navegador já baixa o próximo
+  while (fila.length >= PARALELO) await Promise.race(fila);
+  const t = gravar(l, buf, numeros).finally(() => fila.splice(fila.indexOf(t), 1));
+  fila.push(t);
+}
+
+async function gravar(l: Linha, buf: Uint8Array, numeros: Set<string>) {
+  try {
     const p = await ler(buf.slice());
     if (!p.numero_proposta || /empresa não encontrada/i.test(p.avisos.join(" "))) {
       resumo.ignorados++;
@@ -212,8 +233,6 @@ async function processar(page: Page, l: Linha, numeros: Set<string>) {
   } catch (err) {
     resumo.erros.push(`${l.nome}: ${(err as Error).message.split("\n")[0]}`);
     log(`✖ ${l.nome}: ${(err as Error).message.split("\n")[0]}`);
-    await print(page, `env-${l.id.slice(0, 8)}`);
-    await page.keyboard.press("Escape").catch(() => {});
   }
 }
 
@@ -247,7 +266,8 @@ async function main() {
       const ls = (await linhas(page)).filter((l) => !feitos.has(l.id));
       if (!ls.length) break;
       ls.forEach((l) => feitos.add(l.id));
-      const daJanela = TUDO ? ls : ls.filter((l) => { const d = dataBr(l.data); return !d || d >= limite; });
+      const minha = !TUDO || PARTES === 1 || (pg - 1) % PARTES === PARTE;
+      const daJanela = !minha ? [] : TUDO ? ls : ls.filter((l) => { const d = dataBr(l.data); return !d || d >= limite; });
       resumo.listados += daJanela.length;
       if (!TUDO && daJanela.length < ls.length) fim = true;
       for (const l of daJanela.filter((x) => !vistos.has(x.id.toLowerCase()))) {
@@ -262,6 +282,7 @@ async function main() {
       await page.waitForTimeout(3500);
       if (pg % 10 === 0) { log(`página ${pg} · ${resumo.listados} vistos · ${resumo.salvos} gravados`); await site("/api/docusign/sessao", { state: await ctx.storageState() }).catch(() => {}); }
     }
+    await Promise.all(fila);
     log(`${resumo.listados} envelopes concluídos ${TUDO ? "(todos)" : `nos últimos ${DIAS} dias`} · ${resumo.novos} novos lidos`);
     await site("/api/docusign/sessao", { state: await ctx.storageState() }).catch(() => {});
   } catch (e) {
