@@ -15,7 +15,15 @@ import { praca } from "../src/lib/pracas";
 const log = (...a: unknown[]) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const KEY = process.env.DOCUSIGN_KEY || "";
 const USER = process.env.DOCUSIGN_USER || "";
-const PK = (process.env.DOCUSIGN_PRIVATE_KEY || "").replace(/\\n/g, "\n");
+// aceita a chave colada com quebras de linha, com "\n" literais ou tudo numa linha só
+function pem(bruto: string) {
+  const t = bruto.replace(/\\n/g, "\n").trim();
+  const m = t.match(/-----BEGIN ([A-Z ]+)-----([\s\S]*?)-----END \1-----/);
+  if (!m) return t;
+  const corpo = m[2].replace(/\s+/g, "");
+  return `-----BEGIN ${m[1]}-----\n${corpo.match(/.{1,64}/g)!.join("\n")}\n-----END ${m[1]}-----\n`;
+}
+const PK = pem(process.env.DOCUSIGN_PRIVATE_KEY || "");
 const AUTH = (process.env.DOCUSIGN_AUTH || "account.docusign.com").replace(/^https?:\/\//, "").replace(/\/$/, "");
 const CONTA = process.env.DOCUSIGN_ACCOUNT || "";
 const SITE = (process.env.SITE_URL || "").replace(/\/$/, "");
@@ -107,6 +115,11 @@ async function main() {
     console.log("DocuSign ainda não configurado (faltam os secrets DOCUSIGN_KEY / DOCUSIGN_USER / DOCUSIGN_PRIVATE_KEY). Nada a fazer.");
     return;
   }
+  // diagnóstico sem expor a chave
+  const tipo = PK.match(/-----BEGIN ([A-Z ]+)-----/)?.[1] || "sem cabeçalho BEGIN";
+  log(`chave: ${tipo} · ${PK.length} caracteres · integration key termina em …${KEY.slice(-4)} · user …${USER.slice(-4)} · ${AUTH}`);
+  if (/PUBLIC/.test(tipo)) throw new Error("O secret DOCUSIGN_PRIVATE_KEY recebeu a chave PÚBLICA — precisa ser a PRIVADA (BEGIN RSA PRIVATE KEY).");
+  try { crypto.createPrivateKey(PK); } catch (e) { throw new Error(`A chave privada não pôde ser lida (${(e as Error).message}). Cole de novo o bloco inteiro, com as linhas BEGIN e END.`); }
   const tk = await token();
   const info = await ds(tk, `https://${AUTH}/oauth/userinfo`);
   const contas = info.accounts as { account_id: string; is_default: boolean; base_uri: string; account_name: string }[];
