@@ -105,7 +105,7 @@ async function exportar(where: string, params: unknown[], origin: string, q: URL
       r.numero_proposta, data(r.data_proposta), data(r.data_vigencia), r.status, r.praca_codigo, pr.nome, r.supervisor, r.vendedor_nome,
       r.vendedor_codigo, r.corretora_nome, r.cnpj, r.razao_social, saude?.nome, saude?.reg_ans, saude?.segmentacao, saude?.coparticipacao,
       saude?.acomodacao, saude?.abrangencia, odonto, r.total_vidas, r.valor_total, d.responsavel_nome, d.responsavel_telefone,
-      d.responsavel_email, [d.cidade, d.uf].filter(Boolean).join("/"), r.origem === "manual" ? "Anexo manual" : "Planium",
+      d.responsavel_email, [d.cidade, d.uf].filter(Boolean).join("/"), r.origem === "manual" ? "Anexo manual" : r.origem === "docusign" ? "DocuSign" : "Planium",
       r.tem_pdf ? `${origin}/api/pdf/${r.id}` : null,
     ]);
     const regs = new Map(planos.map((x) => [x.reg_ans, x.nome]));

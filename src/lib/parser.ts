@@ -78,7 +78,7 @@ export type Proposta = {
 const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const REG_ANS_BENEF_RE = /\d{3}\.\d{3}\/\d{2}-\d/;
 // no modelo DocuSign o registro às vezes vem sem pontuação ("484252199")
-const REG_ANS_SOLTO_RE = /(?<![\d.\/-])\d{9}(?![\d.\/-])/;
+const REG_ANS_SOLTO_RE = /(?<![\d.\/-])(?:\d{9}|\d{3}\.\d{3}\/\d{3}|\d{3}\.\d{3}\/\d{2}\d)(?![\d.\/-])/;
 const fmtReg = (d: string) => d.replace(/\D/g, "").replace(/^(\d{3})(\d{3})(\d{2})(\d)$/, "$1.$2/$3-$4");
 const fmtCpf = (d: string) => d.replace(/\D/g, "").replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, "$1.$2.$3-$4");
 
@@ -242,7 +242,12 @@ function parseDadosDocusign(p: Page, pages: Page[], out: Proposta) {
   out.responsavel_email = em(527, 300).toLowerCase();
   const moeda = /^(R\$\s?)?\d{1,3}(\.\d{3})*,\d{2}$/;
   const yVal = p.items.filter((i) => i.y > 415 && i.y < 470 && i.x > 440 && moeda.test(i.s.trim())).sort((a, b) => a.y - b.y)[0]?.y ?? 431;
-  const v = (x0: number, x1: number) => num(em(yVal, x0, x1, 6));
+  const v = (x0: number, x1: number) => {
+    const it = p.items.filter((i) => Math.abs(i.y - yVal) <= 6 && i.x >= x0 && i.x < x1 && /\d/.test(i.s)).sort((a, b) => a.x - b.x)[0];
+    const t = it?.s.trim().replace(/^R\$\s*/, "") || "";
+    // "2113.95" (ponto decimal) ou "2.113,95"
+    return /^\d+\.\d{2}$/.test(t) ? Number(t) : num(t);
+  };
   // produtos oferecidos nas folhas 3/4: registro ANS → nome, segmentação, acomodação, fator moderador
   const produtos = new Map<string, Plano>();
   for (const pg of pages.slice(Math.max(0, pages.indexOf(p) - 1), pages.indexOf(p) + 3)) {
@@ -319,7 +324,11 @@ function completarDocusign(out: Proposta, odontoBenef: Beneficiario[]) {
   }
   out.total_vidas = out.beneficiarios.length || odontoBenef.length || null;
   const soma = out.planos.reduce((a, b) => a + (b.valor || 0), 0);
-  const total = (ex.valor_saude || 0) + (ex.valor_odonto || 0) || soma;
+  let total = (ex.valor_saude || 0) + (ex.valor_odonto || 0) || soma;
+  if (soma && (total > soma * 3 || total < soma / 3)) {
+    out.avisos.push(`Valor da proposta (${total}) não confere com a soma dos beneficiários (${Math.round(soma * 100) / 100}) — usada a soma`);
+    total = soma;
+  }
   out.valor_total = total ? Math.round(total * 100) / 100 : null;
   if (/^\d+$/.test(out.corretora_nome)) out.corretora_nome = "";
 }
@@ -389,7 +398,7 @@ function parseBeneficiarios(p: Page, out: Proposta, destino: Beneficiario[] = ou
     }
     // linha válida de beneficiário tem nº de registro ANS ou valor na própria linha
     if (!reg && num(col(C.valor, C.car)) == null) continue;
-    if (!nome || destino.some((b) => b.nome === nome && b.nascimento === nasc)) continue;
+    if (!nome || destino.some((b) => b.nome === nome && b.nascimento === nasc && (!cpf || !b.cpf || b.cpf === cpf))) continue;
     destino.push({
       cpf, nome, nascimento: nasc, estado_civil: ec, nome_mae: mae, registro_ans: reg,
       valor: num(col(C.valor, C.car)),
