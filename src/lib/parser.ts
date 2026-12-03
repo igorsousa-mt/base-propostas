@@ -226,7 +226,9 @@ function parseDadosDocusign(p: Page, pages: Page[], out: Proposta) {
   out.responsavel_cargo = em(541, 300);
   out.responsavel_telefone = em(527, 60, 300);
   out.responsavel_email = em(527, 300).toLowerCase();
-  const v = (x0: number, x1: number) => num(em(431, x0, x1, 6));
+  const moeda = /^(R\$\s?)?\d{1,3}(\.\d{3})*,\d{2}$/;
+  const yVal = p.items.filter((i) => i.y > 415 && i.y < 470 && i.x > 440 && moeda.test(i.s.trim())).sort((a, b) => a.y - b.y)[0]?.y ?? 431;
+  const v = (x0: number, x1: number) => num(em(yVal, x0, x1, 6));
   // produtos oferecidos nas folhas 3/4: registro ANS → nome, segmentação, acomodação, fator moderador
   const produtos = new Map<string, Plano>();
   for (const pg of pages.slice(Math.max(0, pages.indexOf(p) - 1), pages.indexOf(p) + 3)) {
@@ -239,6 +241,26 @@ function parseDadosDocusign(p: Page, pages: Page[], out: Proposta) {
         tipo: odonto ? "ODONTO" : "SAUDE", nome, reg_ans: r.s.trim(),
         segmentacao: perto(28), acomodacao: odonto ? "" : perto(41).replace(/^-$/, ""),
         coparticipacao: odonto ? "" : perto(55), abrangencia: odonto ? "Nacional" : "Grupo de municípios", vidas: 0, valor: 0,
+      });
+    }
+  }
+  // versão 2025.5: ficha do produto em "rótulo → valor" (Cód. ANS - Saúde / Nome Comercial / Segmentação …)
+  for (const pg of pages.slice(pages.indexOf(p), pages.indexOf(p) + 3)) {
+    for (const lbl of pg.items.filter((i) => /^C[óo]d\. ANS/i.test(i.s.trim()))) {
+      const valorDe = (re: RegExp, y0: number) => {
+        const l = pg.items.filter((i) => re.test(i.s.trim()) && i.y <= y0 + 1 && i.y > y0 - 140 && Math.abs(i.x - lbl.x) < 10).sort((a, b) => b.y - a.y)[0];
+        return l ? clean(pg.items.filter((i) => Math.abs(i.y - l.y) <= 3 && i.x > l.x + 60).sort((a, b) => a.x - b.x).map((i) => i.s).join(" ")) : "";
+      };
+      const regTxt = valorDe(/^C[óo]d\. ANS/i, lbl.y);
+      const reg = regTxt.match(REG_ANS_BENEF_RE)?.[0] || fmtReg(regTxt.match(/\d{9}/)?.[0] || "");
+      const nome = valorDe(/^Nome Comercial/i, lbl.y);
+      if (!reg || !nome || produtos.has(reg)) continue;
+      const odonto = /ODONTO/i.test(nome);
+      const cap = (t: string) => t.toLowerCase().replace(/(^|[\s+/])\S/g, (m) => m.toUpperCase());
+      produtos.set(reg, {
+        tipo: odonto ? "ODONTO" : "SAUDE", nome, reg_ans: reg, segmentacao: cap(valorDe(/^Segmenta/i, lbl.y)),
+        acomodacao: cap(valorDe(/^Acomoda/i, lbl.y)).replace(/^-$/, ""), coparticipacao: valorDe(/^Fator Moderador/i, lbl.y),
+        abrangencia: cap(valorDe(/^Abrang/i, lbl.y)), vidas: 0, valor: 0,
       });
     }
   }
@@ -307,6 +329,8 @@ function parseRepresentante(p: Page, out: Proposta) {
 
 // ---------------------------------------------------------------- beneficiários
 function parseBeneficiarios(p: Page, out: Proposta, destino: Beneficiario[] = out.beneficiarios) {
+  const hNasc = find(p, /^Dt\.? Nascimento$/i);
+  if (hNasc) return parseBeneficiariosCabecalho(p, hNasc, destino);
   // Colunas pelo modelo paisagem (largura ≈ 884). Escala para outras larguras.
   const k = p.w / 883.89;
   const C = { nome: 150 * k, nasc: 360 * k, ec: 410 * k, mae: 450 * k, reg: 650 * k, valor: 735 * k, car: 795 * k };
@@ -319,7 +343,7 @@ function parseBeneficiarios(p: Page, out: Proposta, destino: Beneficiario[] = ou
     const cpfTxt = col(0, C.nome - 10);
     const cpf = cpfTxt.match(/\d{3}\.\d{3}\.\d{3}-\d{2}/)?.[0] || fmtCpf(cpfTxt.match(/(?<!\d)\d{11}(?!\d)/)?.[0] || "");
     const meio = col(C.nome - 10, C.mae);
-    const dm = meio.match(/^(.*?)\s*(\d{2}\/\d{2}\/(?:\d{4}|\d{2}))\s*([A-Z])?\s*([A-Z])?$/);
+    const dm = meio.match(/^(.*?)\s*(\d{2}\/\d{2}\/(?:\d{4}|\d{2}))\s*([A-Z]{1,10})?\s*([A-Z])?$/);
     if (!dm) continue;
     const nome = clean(dm[1]);
     let nasc = dm[2];
@@ -327,7 +351,7 @@ function parseBeneficiarios(p: Page, out: Proposta, destino: Beneficiario[] = ou
       const yy = Number(nasc.slice(6));
       nasc = nasc.slice(0, 6) + (yy > new Date().getFullYear() % 100 ? 1900 + yy : 2000 + yy);
     }
-    const ec = dm[3] || dm[4] || "";
+    const ec = (dm[3] || dm[4] || "").slice(0, 1);
     let mae = col(C.mae, C.valor);
     let reg = "";
     const rm = mae.match(REG_ANS_BENEF_RE) || mae.match(REG_ANS_SOLTO_RE);
@@ -342,6 +366,31 @@ function parseBeneficiarios(p: Page, out: Proposta, destino: Beneficiario[] = ou
       cpf, nome, nascimento: nasc, estado_civil: ec, nome_mae: mae, registro_ans: reg,
       valor: num(col(C.valor, C.car)),
       aproveitamento_carencia: col(C.car, 9999).replace(/[^SN]/gi, "").toUpperCase().slice(0, 1),
+    });
+  }
+}
+
+// Variante com cabeçalho na própria página: CPF | Nome | Tipo | Dt Nascimento | Estado Civil | Nome da mãe | Num Reg ANS | Valor | Carência
+function parseBeneficiariosCabecalho(p: Page, hNasc: Item, destino: Beneficiario[]) {
+  const h = (re: RegExp) => p.items.find((i) => Math.abs(i.y - hNasc.y) <= 3 && re.test(i.s.trim()))?.x;
+  const X = {
+    nome: h(/^Nome Titular/i) ?? 120, tipo: h(/^Tipo$/i), nasc: hNasc.x, ec: h(/^Estado Civil$/i) ?? hNasc.x + 60,
+    mae: h(/^Nome da m[ãa]e$/i) ?? hNasc.x + 115, reg: h(/^Num Reg ANS$/i) ?? 680, valor: h(/^Valor$/i) ?? 745, car: h(/^Car[êe]ncia$/i) ?? 790,
+  };
+  const corpo = p.items.filter((i) => i.y < hNasc.y - 3);
+  for (const r of rows(corpo)) {
+    const col = (x0: number, x1: number) => clean(r.filter((i) => i.x >= x0 - 5 && i.x < x1 - 5).map((i) => i.s).join(" "));
+    const nasc = col(X.nasc, X.ec).match(/\d{2}\/\d{2}\/\d{4}/)?.[0];
+    const nome = col(X.nome, X.tipo ?? X.nasc);
+    if (!nasc || !nome) continue;
+    const cpfTxt = col(0, X.nome);
+    const regTxt = col(X.reg, X.valor);
+    const reg = regTxt.match(REG_ANS_BENEF_RE)?.[0] || fmtReg(regTxt.match(/\d{9}/)?.[0] || "");
+    if (destino.some((b) => b.nome === nome && b.nascimento === nasc)) continue;
+    destino.push({
+      cpf: cpfTxt.match(/\d{3}\.\d{3}\.\d{3}-\d{2}/)?.[0] || fmtCpf(cpfTxt.match(/\d{11}/)?.[0] || ""),
+      nome, nascimento: nasc, estado_civil: col(X.ec, X.mae).slice(0, 1), nome_mae: col(X.mae, X.reg), registro_ans: reg,
+      valor: num(col(X.valor, X.car)), aproveitamento_carencia: col(X.car, 9999).replace(/[^SN]/gi, "").toUpperCase().slice(0, 1),
     });
   }
 }
