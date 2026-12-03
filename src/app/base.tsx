@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import type { Proposta } from "@/lib/parser";
 import Anexar from "./anexar";
+import CodigoDocusign from "./codigo-docusign";
 import { praca as pracaInfo } from "@/lib/pracas";
 
 type Row = {
@@ -153,6 +154,7 @@ export default function Base() {
       </div>
     </div>
     <main className="max-w-[1400px] mx-auto px-6 -mt-14 pb-10">
+      <CodigoDocusign />
       <section className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-4">
         {[
           ["Propostas", data ? data.total.n.toLocaleString("pt-BR") : "…", "bg-navy"],

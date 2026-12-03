@@ -1,72 +1,33 @@
 /**
- * Robô DocuSign → base de PIM.
- * Lê os envelopes CONCLUÍDOS da conta pela API oficial do DocuSign (JWT), baixa o PDF combinado,
- * lê com o mesmo leitor das propostas, salva no Drive (mesmo padrão de nome/pasta) e grava na base.
+ * Robô DocuSign → base de PIM (via login no site, como uma pessoa).
+ * Abre "Acordos → Concluído", baixa cada envelope novo com "Combinar todos os PDFs em um único arquivo",
+ * lê com o mesmo leitor das propostas, salva no Drive (mesmo padrão) e grava na base.
  *
- * Secrets: DOCUSIGN_KEY (integration key), DOCUSIGN_USER (user id), DOCUSIGN_PRIVATE_KEY (RSA),
- *          opcional DOCUSIGN_ACCOUNT (account id) · DOCUSIGN_AUTH = account.docusign.com | account-d.docusign.com
- * Opcionais: DIAS (rotina, padrão 15) · DESDE=aaaa-mm-dd (carga histórica) · LIMITE · TESTE=1 (só lista, não grava)
+ * Secrets: DOCUSIGN_EMAIL, DOCUSIGN_SENHA (+ SITE_URL, INGEST_TOKEN, DRIVE_WEBAPP_URL, DRIVE_SECRET)
+ * Opcionais: DIAS (rotina, padrão 15) · TUDO=1 (carga histórica: tira o filtro de data) · LIMITE
+ * Se o DocuSign pedir código de verificação, o robô avisa no site e espera alguém digitar (até 15 min).
+ * A sessão fica guardada (criptografada) para os próximos acessos não pedirem código de novo.
  */
-import crypto from "node:crypto";
+import { chromium, type Page } from "playwright";
 import { getDocumentProxy } from "unpdf";
+import fs from "node:fs";
 import { extractPages, parseProposta, type Proposta } from "../src/lib/parser";
 import { praca } from "../src/lib/pracas";
 
 const log = (...a: unknown[]) => console.log(new Date().toISOString().slice(11, 19), ...a);
-const KEY = process.env.DOCUSIGN_KEY || "";
-const USER = process.env.DOCUSIGN_USER || "";
-// aceita a chave colada com quebras de linha, com "\n" literais ou tudo numa linha só
-function pem(bruto: string) {
-  const t = bruto.replace(/\\n/g, "\n").trim();
-  const m = t.match(/-----BEGIN ([A-Z ]+)-----([\s\S]*?)-----END \1-----/);
-  if (!m) return t;
-  const corpo = m[2].replace(/\s+/g, "");
-  return `-----BEGIN ${m[1]}-----\n${corpo.match(/.{1,64}/g)!.join("\n")}\n-----END ${m[1]}-----\n`;
-}
-const PK = pem(process.env.DOCUSIGN_PRIVATE_KEY || "");
-const AUTH = (process.env.DOCUSIGN_AUTH || "account.docusign.com").replace(/^https?:\/\//, "").replace(/\/$/, "");
-const CONTA = process.env.DOCUSIGN_ACCOUNT || "";
+const EMAIL = process.env.DOCUSIGN_EMAIL || "";
+const SENHA = process.env.DOCUSIGN_SENHA || "";
 const SITE = (process.env.SITE_URL || "").replace(/\/$/, "");
 const TOKEN = process.env.INGEST_TOKEN || "";
 const DRIVE_URL = process.env.DRIVE_WEBAPP_URL || "";
 const DRIVE_SECRET = process.env.DRIVE_SECRET || "";
 const DIAS = Number(process.env.DIAS || 15);
-const DESDE = process.env.DESDE || "";
+const TUDO = !!process.env.TUDO;
 const LIMITE = Number(process.env.LIMITE || 0) || Infinity;
-const TESTE = !!process.env.TESTE;
+const LISTA = "https://apps.docusign.com/send/documents?label=completed";
 const MESES = ["janeiro", "fevereiro", "marco", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const resumo = { listados: 0, novos: 0, salvos: 0, repetidos: 0, ignorados: 0, erros: [] as string[], avisos: [] as string[] };
-
-const b64u = (b: Buffer | string) => Buffer.from(b).toString("base64").replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
-
-async function token() {
-  const agora = Math.floor(Date.now() / 1000);
-  const corpo = { iss: KEY, sub: USER, aud: AUTH, iat: agora, exp: agora + 3600, scope: "signature impersonation" };
-  const unsigned = `${b64u(JSON.stringify({ alg: "RS256", typ: "JWT" }))}.${b64u(JSON.stringify(corpo))}`;
-  const assinatura = crypto.createSign("RSA-SHA256").update(unsigned).sign(PK);
-  const r = await fetch(`https://${AUTH}/oauth/token`, {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion: `${unsigned}.${b64u(assinatura)}` }),
-  });
-  const j = await r.json();
-  if (!r.ok) {
-    if (j.error === "consent_required")
-      throw new Error(`Falta autorizar o app (uma vez só). Abra: https://${AUTH}/oauth/auth?response_type=code&scope=signature%20impersonation&client_id=${KEY}&redirect_uri=${encodeURIComponent(SITE || "https://base-propostas.vercel.app")}`);
-    throw new Error(`login DocuSign: ${j.error || r.status} ${j.error_description || ""}`);
-  }
-  return j.access_token as string;
-}
-
-async function ds(tk: string, url: string, binario = false) {
-  for (let i = 0; i < 4; i++) {
-    const r = await fetch(url, { headers: { authorization: `Bearer ${tk}`, accept: binario ? "application/pdf" : "application/json" } });
-    if (r.status === 429 || r.status >= 500) { await new Promise((s) => setTimeout(s, 5000 * (i + 1))); continue; }
-    if (!r.ok) throw new Error(`DocuSign ${r.status}: ${(await r.text()).slice(0, 200)}`);
-    return binario ? new Uint8Array(await r.arrayBuffer()) : r.json();
-  }
-  throw new Error("DocuSign indisponível");
-}
+fs.mkdirSync("erros", { recursive: true });
 
 async function site(path: string, body?: unknown) {
   const r = await fetch(SITE + path, {
@@ -108,89 +69,206 @@ function nomeArquivo(p: Proposta) {
   return `${p.numero_proposta} - ${nome} - ${MESES[dt.getMonth()]}_${dt.getFullYear()}.pdf`;
 }
 
-type Env = { envelopeId: string; emailSubject?: string; completedDateTime?: string; status: string };
+const print = (page: Page, nome: string) => page.screenshot({ path: `erros/${nome}.png`, fullPage: true }).catch(() => {});
 
+// ------------------------------------------------------------------ login
+async function campoCodigo(page: Page) {
+  const sel = 'input[autocomplete="one-time-code"], input[name*="code" i], input[id*="code" i], input[name*="otp" i], input[inputmode="numeric"]';
+  const el = page.locator(sel).first();
+  return (await el.isVisible().catch(() => false)) ? el : null;
+}
+
+async function pedirCodigo(page: Page) {
+  const destino = ((await page.locator("body").innerText().catch(() => "")).match(/[\w.*-]+@[\w.*-]+|\(\*+\)[\d\s*-]+|\*{2,}\d{2,4}/)?.[0]) || "";
+  await site("/api/docusign/codigo", { pedir: true, destino });
+  log(`DocuSign pediu código de verificação (${destino || "e-mail/SMS"}) — aguardando alguém digitar no site…`);
+  const fim = Date.now() + 15 * 60e3;
+  while (Date.now() < fim) {
+    await page.waitForTimeout(10000);
+    const e = await site("/api/docusign/codigo");
+    if (e.status === "informado" && e.codigo) {
+      await site("/api/docusign/codigo", { usado: true });
+      return e.codigo as string;
+    }
+  }
+  throw new Error("Ninguém informou o código de verificação do DocuSign em 15 minutos — a próxima execução pede de novo.");
+}
+
+async function entrar(page: Page) {
+  await page.goto(LISTA, { waitUntil: "domcontentloaded" });
+  await page.waitForTimeout(4000);
+  if (/apps\.docusign\.com\/send/.test(page.url()) && !(await page.locator('input[type="password"], input[type="email"]').first().isVisible().catch(() => false))) {
+    log("sessão salva ainda válida");
+    return;
+  }
+  log("fazendo login");
+  const email = page.locator('input[type="email"], input[name="email"], #email').first();
+  await email.waitFor({ timeout: 30000 });
+  await email.fill(EMAIL);
+  await page.getByRole("button", { name: /^(avançar|próximo|continuar|next|continue)$/i }).first().click();
+  const senha = page.locator('input[type="password"]').first();
+  await senha.waitFor({ timeout: 30000 });
+  await senha.fill(SENHA);
+  await page.getByRole("button", { name: /^(entrar|acessar|fazer login|log in|sign in)$/i }).first().click();
+  // código de verificação (só em dispositivo novo)
+  for (let i = 0; i < 20; i++) {
+    await page.waitForTimeout(2000);
+    if (/apps\.docusign\.com/.test(page.url())) break;
+    const c = await campoCodigo(page);
+    if (c) {
+      const codigo = await pedirCodigo(page);
+      await c.fill(codigo);
+      // "lembrar este dispositivo", se existir
+      const lembrar = page.getByLabel(/lembr|remember|confi/i).first();
+      if (await lembrar.isVisible().catch(() => false)) await lembrar.check().catch(() => {});
+      await page.getByRole("button", { name: /^(verificar|enviar|confirmar|continuar|entrar|verify|submit|continue)$/i }).first().click();
+      await page.waitForTimeout(5000);
+    }
+    // escolha de conta (se o usuário tiver mais de uma)
+    const hap = page.getByText(/HAPVIDA ASSISTENCIA MEDICA/i).first();
+    if (/select|selecion|account/i.test(page.url()) && (await hap.isVisible().catch(() => false))) await hap.click();
+    const err = await page.locator('[role="alert"], .error, [data-qa*="error"]').first().innerText().catch(() => "");
+    if (/incorret|inválid|invalid|wrong/i.test(err)) throw new Error(`login DocuSign recusado: ${err.slice(0, 120)}`);
+  }
+  if (!/apps\.docusign\.com/.test(page.url())) await page.goto(LISTA, { waitUntil: "domcontentloaded" });
+  await page.waitForTimeout(4000);
+  if (!/apps\.docusign\.com\/send/.test(page.url())) {
+    await print(page, "login");
+    throw new Error(`não consegui entrar no DocuSign (parou em ${page.url().split("?")[0]})`);
+  }
+  log("login ok");
+}
+
+// ------------------------------------------------------------------ lista
+type Linha = { id: string; nome: string; data: string };
+
+async function linhas(page: Page): Promise<Linha[]> {
+  await page.locator('[data-qa^="manage-envelopes-list.row."]').first().waitFor({ timeout: 60000 });
+  return page.$$eval('[data-qa^="manage-envelopes-list.row."]', (trs) =>
+    trs.map((tr) => {
+      const id = (tr.getAttribute("data-qa") || "").replace("manage-envelopes-list.row.", "");
+      const nome = tr.querySelector(`[data-qa="manage-envelopes-list-row-${id}-name"]`)?.getAttribute("aria-label") || "";
+      const data = tr.querySelector(`[data-qa="manage-envelopes-list-row-${id}-datetime-date"]`)?.textContent?.trim() || "";
+      return { id, nome, data };
+    }),
+  );
+}
+
+const dataBr = (s: string) => { const m = s.match(/(\d{2})\/(\d{2})\/(\d{4})/); return m ? new Date(`${m[3]}-${m[2]}-${m[1]}T12:00:00`) : null; };
+
+async function listar(page: Page): Promise<Linha[]> {
+  if (TUDO) {
+    // carga histórica: tira o filtro de data ("Últimos 6 meses")
+    const limpar = page.locator('[data-qa="date-filter-tag-dateFilter-dismiss"]');
+    if (await limpar.isVisible().catch(() => false)) { await limpar.click(); await page.waitForTimeout(4000); }
+  }
+  const limite = new Date(Date.now() - DIAS * 86400e3);
+  const todas: Linha[] = [];
+  for (let pg = 1; pg < 500; pg++) {
+    const ls = await linhas(page);
+    const novas = ls.filter((l) => !todas.some((t) => t.id === l.id));
+    todas.push(...novas);
+    const ultima = dataBr(ls[ls.length - 1]?.data || "");
+    if (!TUDO && ultima && ultima < limite) break;
+    const prox = page.getByRole("button", { name: /próxima página|next page/i }).first();
+    if (!novas.length || !(await prox.isEnabled().catch(() => false))) break;
+    await prox.click();
+    await page.waitForTimeout(3500);
+  }
+  return TUDO ? todas : todas.filter((l) => { const d = dataBr(l.data); return !d || d >= limite; });
+}
+
+async function baixar(page: Page, l: Linha): Promise<Uint8Array> {
+  const btn = page.locator(`[data-qa="manage-envelopes-list.row.${l.id}"] button[aria-label^="Baixar"], [data-qa="manage-envelopes-list.row.${l.id}"] button:has-text("Baixar")`).first();
+  await btn.scrollIntoViewIfNeeded();
+  await btn.click();
+  const dlg = page.getByRole("dialog").filter({ hasText: /download dos arquivos|download/i }).last();
+  await dlg.waitFor({ timeout: 30000 });
+  const combinar = dlg.getByLabel(/Combinar todos os PDFs/i);
+  if (!(await combinar.isChecked().catch(() => false))) await combinar.check({ force: true }).catch(async () => { await dlg.getByText(/Combinar todos os PDFs/i).click(); });
+  const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 180000 }), dlg.getByRole("button", { name: /^Baixar$/ }).click()]);
+  const caminho = await dl.path();
+  if (!caminho) throw new Error("download falhou");
+  const buf = new Uint8Array(fs.readFileSync(caminho));
+  await dl.delete().catch(() => {});
+  await page.keyboard.press("Escape").catch(() => {});
+  return buf;
+}
+
+// ------------------------------------------------------------------ principal
 async function main() {
-  if (!KEY || !USER || !PK) {
-    console.log("DocuSign ainda não configurado (faltam os secrets DOCUSIGN_KEY / DOCUSIGN_USER / DOCUSIGN_PRIVATE_KEY). Nada a fazer.");
+  if (!EMAIL || !SENHA) {
+    console.log("DocuSign ainda não configurado (faltam os secrets DOCUSIGN_EMAIL / DOCUSIGN_SENHA). Nada a fazer.");
     return;
   }
-  // diagnóstico sem expor a chave
-  const tipo = PK.match(/-----BEGIN ([A-Z ]+)-----/)?.[1] || "sem cabeçalho BEGIN";
-  log(`chave: ${tipo} · ${PK.length} caracteres · integration key termina em …${KEY.slice(-4)} · user …${USER.slice(-4)} · ${AUTH}`);
-  if (/PUBLIC/.test(tipo)) throw new Error("O secret DOCUSIGN_PRIVATE_KEY recebeu a chave PÚBLICA — precisa ser a PRIVADA (BEGIN RSA PRIVATE KEY).");
-  try { crypto.createPrivateKey(PK); } catch (e) { throw new Error(`A chave privada não pôde ser lida (${(e as Error).message}). Cole de novo o bloco inteiro, com as linhas BEGIN e END.`); }
-  const tk = await token();
-  const info = await ds(tk, `https://${AUTH}/oauth/userinfo`);
-  const contas = info.accounts as { account_id: string; is_default: boolean; base_uri: string; account_name: string }[];
-  const conta = contas.find((c) => c.account_id === CONTA) || contas.find((c) => c.is_default) || contas[0];
-  log(`conta: ${conta.account_name} (${conta.account_id})`);
-  const api = `${conta.base_uri}/restapi/v2.1/accounts/${conta.account_id}`;
+  const salvo = (await site("/api/docusign/sessao")).state;
+  const browser = await chromium.launch({ headless: true });
+  const ctx = await browser.newContext({ acceptDownloads: true, locale: "pt-BR", timezoneId: "America/Sao_Paulo", viewport: { width: 1440, height: 900 }, storageState: salvo || undefined });
+  const page = await ctx.newPage();
+  try {
+    await entrar(page);
+    await site("/api/docusign/sessao", { state: await ctx.storageState() });
 
-  const desde = DESDE || new Date(Date.now() - DIAS * 86400e3).toISOString().slice(0, 10);
-  const envs: Env[] = [];
-  for (let pos = 0; ; ) {
-    const q = new URLSearchParams({ from_date: desde, from_to_status: "completed", status: "completed", count: "100", start_position: String(pos), order_by: "completed", order: "desc" });
-    const j = await ds(tk, `${api}/envelopes?${q}`);
-    envs.push(...((j.envelopes || []) as Env[]));
-    const total = Number(j.totalSetSize || 0);
-    pos += Number(j.resultSetSize || 0);
-    if (!j.resultSetSize || pos >= total) break;
-  }
-  resumo.listados = envs.length;
-  log(`${envs.length} envelopes concluídos desde ${desde}`);
-  if (TESTE) {
-    envs.slice(0, 10).forEach((e) => log(e.envelopeId, e.completedDateTime, e.emailSubject));
-    // chamadas de teste exigidas pelo Go-Live (≥ 20 chamadas bem-sucedidas na conta de desenvolvedor)
-    let ok = 0;
-    for (let i = 0; i < 25; i++) {
-      await ds(tk, `${api}/envelopes?${new URLSearchParams({ from_date: desde, status: "completed", count: "10" })}`);
-      ok++;
-      await new Promise((r) => setTimeout(r, 1500));
-    }
-    log(`${ok} chamadas de teste OK`);
-    return;
-  }
+    const lista = await listar(page);
+    resumo.listados = lista.length;
+    log(`${lista.length} envelopes concluídos ${TUDO ? "(todos)" : `nos últimos ${DIAS} dias`}`);
 
-  const ja = (await site("/api/existing?docusign=1")) as { numeros: string[]; envelopes: string[] };
-  const numeros = new Set(ja.numeros);
-  const vistos = new Set(ja.envelopes);
-  const novos = envs.filter((e) => !vistos.has(e.envelopeId)).slice(0, LIMITE === Infinity ? undefined : LIMITE);
-  resumo.novos = novos.length;
-  log(`${novos.length} novos para ler`);
+    const ja = (await site("/api/existing?docusign=1")) as { numeros: string[]; envelopes: string[] };
+    const numeros = new Set(ja.numeros);
+    const vistos = new Set(ja.envelopes.map((x) => x.toLowerCase()));
+    const novos = lista.filter((l) => !vistos.has(l.id.toLowerCase())).slice(0, LIMITE === Infinity ? undefined : LIMITE);
+    resumo.novos = novos.length;
+    log(`${novos.length} novos para ler`);
 
-  for (const e of novos) {
-    const assunto = (e.emailSubject || "").slice(0, 200);
-    try {
-      const buf = await ds(tk, `${api}/envelopes/${e.envelopeId}/documents/combined?certificate=true`, true) as Uint8Array;
-      const p = await ler(buf.slice());
-      if (!p.numero_proposta || /empresa não encontrada/i.test(p.avisos.join(" "))) {
-        resumo.ignorados++;
-        await site("/api/ingest", { docusignVistos: [{ envelope_id: e.envelopeId, situacao: "nao_e_pim", assunto }] });
-        log(`ignorado (não parece proposta PIM): ${assunto}`);
-        continue;
+    // a lista precisa estar visível para clicar em "Baixar" de cada linha
+    for (const l of novos) {
+      try {
+        if (!(await page.locator(`[data-qa="manage-envelopes-list.row.${l.id}"]`).isVisible().catch(() => false))) {
+          await page.goto(LISTA, { waitUntil: "domcontentloaded" });
+          await page.getByRole("textbox").first().fill(l.nome.slice(0, 60)).catch(() => {});
+          await page.keyboard.press("Enter").catch(() => {});
+          await page.waitForTimeout(4000);
+          if (TUDO) await page.locator('[data-qa="date-filter-tag-dateFilter-dismiss"]').click().catch(() => {});
+          await page.locator(`[data-qa="manage-envelopes-list.row.${l.id}"]`).waitFor({ timeout: 30000 });
+        }
+        const buf = await baixar(page, l);
+        const p = await ler(buf.slice());
+        if (!p.numero_proposta || /empresa não encontrada/i.test(p.avisos.join(" "))) {
+          resumo.ignorados++;
+          await site("/api/ingest", { docusignVistos: [{ envelope_id: l.id, situacao: "nao_e_pim", assunto: l.nome }] });
+          log(`ignorado (não parece proposta PIM): ${l.nome}`);
+          continue;
+        }
+        if (numeros.has(p.numero_proposta)) {
+          resumo.repetidos++;
+          await site("/api/ingest", { docusignVistos: [{ envelope_id: l.id, situacao: "ja_na_base", numero_proposta: p.numero_proposta, assunto: l.nome }] });
+          log(`${p.numero_proposta} já está na base — não duplicado`);
+          continue;
+        }
+        if (p.avisos.length) resumo.avisos.push(`${p.numero_proposta}: ${p.avisos.join("; ")}`);
+        const nome = nomeArquivo(p);
+        const up = await drive({ action: "upload", pasta: praca(p.praca_codigo).pasta, nome, numero: p.numero_proposta, base64: Buffer.from(buf).toString("base64") });
+        const r = await site("/api/ingest", {
+          propostas: [{ dados: p, origem: "docusign", envelope_id: l.id, status: "assinada", drive_file_id: up.id, drive_url: up.url, arquivo_nome: nome }],
+          docusignVistos: [{ envelope_id: l.id, situacao: "gravada", numero_proposta: p.numero_proposta, assunto: l.nome }],
+        });
+        if (r.erros?.length) throw new Error(r.erros.join("; "));
+        numeros.add(p.numero_proposta);
+        resumo.salvos++;
+        log(`✔ ${p.numero_proposta} · ${p.razao_social} · praça ${p.praca_codigo} · ${p.total_vidas} vidas`);
+      } catch (err) {
+        resumo.erros.push(`${l.nome}: ${(err as Error).message.split("\n")[0]}`);
+        log(`✖ ${l.nome}: ${(err as Error).message.split("\n")[0]}`);
+        await print(page, `env-${l.id.slice(0, 8)}`);
+        await page.keyboard.press("Escape").catch(() => {});
       }
-      if (numeros.has(p.numero_proposta)) {
-        resumo.repetidos++;
-        await site("/api/ingest", { docusignVistos: [{ envelope_id: e.envelopeId, situacao: "ja_na_base", numero_proposta: p.numero_proposta, assunto }] });
-        log(`${p.numero_proposta} já está na base — não duplicado`);
-        continue;
-      }
-      if (p.avisos.length) resumo.avisos.push(`${p.numero_proposta}: ${p.avisos.join("; ")}`);
-      const nome = nomeArquivo(p);
-      const up = await drive({ action: "upload", pasta: praca(p.praca_codigo).pasta, nome, numero: p.numero_proposta, base64: Buffer.from(buf).toString("base64") });
-      const r = await site("/api/ingest", {
-        propostas: [{ dados: p, origem: "docusign", envelope_id: e.envelopeId, status: "assinada", drive_file_id: up.id, drive_url: up.url, arquivo_nome: nome }],
-        docusignVistos: [{ envelope_id: e.envelopeId, situacao: "gravada", numero_proposta: p.numero_proposta, assunto }],
-      });
-      if (r.erros?.length) throw new Error(r.erros.join("; "));
-      numeros.add(p.numero_proposta);
-      resumo.salvos++;
-      log(`✔ ${p.numero_proposta} · ${p.razao_social} · praça ${p.praca_codigo} · ${p.total_vidas} vidas`);
-    } catch (err) {
-      resumo.erros.push(`${assunto || e.envelopeId}: ${(err as Error).message}`);
-      log(`✖ ${assunto}: ${(err as Error).message}`);
     }
+    await site("/api/docusign/sessao", { state: await ctx.storageState() }).catch(() => {});
+  } catch (e) {
+    await print(page, "falha");
+    throw e;
+  } finally {
+    await browser.close();
   }
 }
 
@@ -198,7 +276,7 @@ main()
   .catch((e) => { resumo.erros.push((e as Error).message); console.error(e); process.exitCode = 1; })
   .finally(async () => {
     console.log(JSON.stringify(resumo, null, 1));
-    if (SITE && TOKEN && KEY && !TESTE) await site("/api/ingest", { execucaoDocusign: { ...resumo, erros: resumo.erros.length } }).catch(() => {});
+    if (SITE && TOKEN && EMAIL) await site("/api/ingest", { execucaoDocusign: { ...resumo, erros: resumo.erros.length } }).catch(() => {});
     const f = process.env.GITHUB_STEP_SUMMARY;
-    if (f) (await import("node:fs")).appendFileSync(f, `### Robô DocuSign\n- listados: ${resumo.listados} · novos: ${resumo.novos} · gravados: **${resumo.salvos}** · já na base: ${resumo.repetidos} · não PIM: ${resumo.ignorados}\n${resumo.erros.map((x) => `- ❌ ${x}`).join("\n")}\n`);
+    if (f) fs.appendFileSync(f, `### Robô DocuSign\n- listados: ${resumo.listados} · novos: ${resumo.novos} · gravados: **${resumo.salvos}** · já na base: ${resumo.repetidos} · não PIM: ${resumo.ignorados}\n${resumo.erros.map((x) => `- ❌ ${x}`).join("\n")}\n`);
   });

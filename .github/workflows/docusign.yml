@@ -3,21 +3,13 @@ name: Robô DocuSign
 on:
   workflow_dispatch:
     inputs:
-      desde:
-        description: "Carga histórica: trazer concluídos desde (aaaa-mm-dd). Vazio = rotina (últimos 15 dias)"
-        default: ""
+      tudo:
+        description: "Carga histórica: trazer TODOS os concluídos (vazio = rotina, últimos 15 dias)"
+        type: boolean
+        default: false
       limite:
         description: "Máximo de envelopes nesta execução (vazio = sem limite)"
         default: ""
-      teste:
-        description: "Só listar (não grava nada) — serve também para as chamadas de teste do Go-Live"
-        type: boolean
-        default: false
-      ambiente:
-        description: "producao = conta oficial · demo = conta de desenvolvedor (antes do Go-Live)"
-        type: choice
-        default: producao
-        options: [producao, demo]
 
 concurrency:
   group: docusign
@@ -34,19 +26,28 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Cache do navegador
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: pw-${{ hashFiles('package-lock.json') }}
+      - run: npx playwright install --with-deps chromium
       - name: Rodar robô
         run: npm run robo:docusign
         env:
-          DOCUSIGN_KEY: ${{ inputs.ambiente == 'demo' && secrets.DOCUSIGN_DEMO_KEY || secrets.DOCUSIGN_KEY }}
-          DOCUSIGN_USER: ${{ inputs.ambiente == 'demo' && secrets.DOCUSIGN_DEMO_USER || secrets.DOCUSIGN_USER }}
-          DOCUSIGN_PRIVATE_KEY: ${{ inputs.ambiente == 'demo' && secrets.DOCUSIGN_DEMO_PRIVATE_KEY || secrets.DOCUSIGN_PRIVATE_KEY }}
-          DOCUSIGN_ACCOUNT: ${{ inputs.ambiente != 'demo' && secrets.DOCUSIGN_ACCOUNT || '' }}
-          DOCUSIGN_AUTH: ${{ inputs.ambiente == 'demo' && 'account-d.docusign.com' || 'account.docusign.com' }}
+          DOCUSIGN_EMAIL: ${{ secrets.DOCUSIGN_EMAIL }}
+          DOCUSIGN_SENHA: ${{ secrets.DOCUSIGN_SENHA }}
           SITE_URL: ${{ secrets.SITE_URL }}
           INGEST_TOKEN: ${{ secrets.INGEST_TOKEN }}
           DRIVE_WEBAPP_URL: ${{ secrets.DRIVE_WEBAPP_URL }}
           DRIVE_SECRET: ${{ secrets.DRIVE_SECRET }}
-          DESDE: ${{ inputs.desde }}
+          TUDO: ${{ inputs.tudo && '1' || '' }}
           LIMITE: ${{ inputs.limite }}
-          TESTE: ${{ (inputs.teste || inputs.ambiente == 'demo') && '1' || '' }}
           NODE_OPTIONS: "--max-old-space-size=6144"
+      - name: Prints de erro
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: prints-docusign
+          path: erros/
+          if-no-files-found: ignore
