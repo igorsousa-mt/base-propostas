@@ -11,7 +11,12 @@ export async function GET(req: Request) {
       sql`SELECT numero_proposta, envelope_id FROM propostas`,
       sql`SELECT envelope_id, situacao FROM docusign_vistos`,
     ]);
-    return NextResponse.json({ numeros: base.map((r) => r.numero_proposta), envelopes: [...base.map((r) => r.envelope_id).filter(Boolean), ...vistos.map((r) => r.envelope_id)] });
+    // "rever=1": envelopes marcados como "não é PIM" voltam para nova leitura
+    const rever = new URL(req.url).searchParams.get("rever");
+    return NextResponse.json({
+      numeros: base.map((r) => r.numero_proposta),
+      envelopes: [...base.map((r) => r.envelope_id).filter(Boolean), ...vistos.filter((r) => !(rever && r.situacao === "nao_e_pim")).map((r) => r.envelope_id)],
+    });
   }
   const rows = await sql`SELECT numero_proposta, planium_id, status, (drive_file_id IS NOT NULL) AS no_drive, drive_file_id FROM propostas`;
   return NextResponse.json(rows);

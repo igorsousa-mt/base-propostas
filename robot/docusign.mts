@@ -24,6 +24,7 @@ const DRIVE_SECRET = process.env.DRIVE_SECRET || "";
 const DIAS = Number(process.env.DIAS || 15);
 const TUDO = !!process.env.TUDO;
 const LIMITE = Number(process.env.LIMITE || 0) || Infinity;
+const REVER = !!process.env.REVER;
 const LISTA = "https://apps.docusign.com/send/documents?label=completed";
 const MESES = ["janeiro", "fevereiro", "marco", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const resumo = { listados: 0, novos: 0, salvos: 0, repetidos: 0, ignorados: 0, erros: [] as string[], avisos: [] as string[] };
@@ -217,7 +218,7 @@ async function main() {
     resumo.listados = lista.length;
     log(`${lista.length} envelopes concluídos ${TUDO ? "(todos)" : `nos últimos ${DIAS} dias`}`);
 
-    const ja = (await site("/api/existing?docusign=1")) as { numeros: string[]; envelopes: string[] };
+    const ja = (await site(`/api/existing?docusign=1${REVER ? "&rever=1" : ""}`)) as { numeros: string[]; envelopes: string[] };
     const numeros = new Set(ja.numeros);
     const vistos = new Set(ja.envelopes.map((x) => x.toLowerCase()));
     const novos = lista.filter((l) => !vistos.has(l.id.toLowerCase())).slice(0, LIMITE === Infinity ? undefined : LIMITE);
@@ -239,6 +240,7 @@ async function main() {
         const p = await ler(buf.slice());
         if (!p.numero_proposta || /empresa não encontrada/i.test(p.avisos.join(" "))) {
           resumo.ignorados++;
+          fs.writeFileSync(`erros/nao-pim-${l.id.slice(0, 8)}.pdf`, buf);
           await site("/api/ingest", { docusignVistos: [{ envelope_id: l.id, situacao: "nao_e_pim", assunto: l.nome }] });
           log(`ignorado (não parece proposta PIM): ${l.nome}`);
           continue;
@@ -249,7 +251,10 @@ async function main() {
           log(`${p.numero_proposta} já está na base — não duplicado`);
           continue;
         }
-        if (p.avisos.length) resumo.avisos.push(`${p.numero_proposta}: ${p.avisos.join("; ")}`);
+        if (p.avisos.length) {
+          resumo.avisos.push(`${p.numero_proposta}: ${p.avisos.join("; ")}`);
+          fs.writeFileSync(`erros/aviso-${p.numero_proposta}.pdf`, buf);
+        }
         const nome = nomeArquivo(p);
         const up = await drive({ action: "upload", pasta: praca(p.praca_codigo).pasta, nome, numero: p.numero_proposta, base64: Buffer.from(buf).toString("base64") });
         const r = await site("/api/ingest", {

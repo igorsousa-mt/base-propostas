@@ -311,17 +311,22 @@ function parseBeneficiarios(p: Page, out: Proposta, destino: Beneficiario[] = ou
   const k = p.w / 883.89;
   const C = { nome: 150 * k, nasc: 360 * k, ec: 410 * k, mae: 450 * k, reg: 650 * k, valor: 735 * k, car: 795 * k };
   // âncora = data de nascimento (às vezes colada no fim do nome quando o nome é longo)
-  const ancoras = p.items.filter((i) => i.x >= C.nome - 10 && i.x < C.ec && /\d{2}\/\d{2}\/\d{4}/.test(i.s));
+  // data com ano de 4 dígitos, ou de 2 dígitos no modelo DocuSign ("28/04/88")
+  const ancoras = p.items.filter((i) => i.x >= C.nome - 10 && i.x < C.ec && /\d{2}\/\d{2}\/(\d{4}|\d{2}(?!\d))/.test(i.s));
   for (const c of ancoras.sort((a, b) => b.y - a.y)) {
     const r = p.items.filter((i) => Math.abs(i.y - c.y) <= 4).sort((a, b) => a.x - b.x);
     const col = (x0: number, x1: number) => clean(r.filter((i) => i.x >= x0 && i.x < x1).map((i) => i.s).join(" "));
     const cpfTxt = col(0, C.nome - 10);
     const cpf = cpfTxt.match(/\d{3}\.\d{3}\.\d{3}-\d{2}/)?.[0] || fmtCpf(cpfTxt.match(/(?<!\d)\d{11}(?!\d)/)?.[0] || "");
     const meio = col(C.nome - 10, C.mae);
-    const dm = meio.match(/^(.*?)\s*(\d{2}\/\d{2}\/\d{4})\s*([A-Z])?\s*([A-Z])?$/);
+    const dm = meio.match(/^(.*?)\s*(\d{2}\/\d{2}\/(?:\d{4}|\d{2}))\s*([A-Z])?\s*([A-Z])?$/);
     if (!dm) continue;
     const nome = clean(dm[1]);
-    const nasc = dm[2];
+    let nasc = dm[2];
+    if (nasc.length === 8) {
+      const yy = Number(nasc.slice(6));
+      nasc = nasc.slice(0, 6) + (yy > new Date().getFullYear() % 100 ? 1900 + yy : 2000 + yy);
+    }
     const ec = dm[3] || dm[4] || "";
     let mae = col(C.mae, C.valor);
     let reg = "";

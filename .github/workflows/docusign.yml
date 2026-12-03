@@ -7,6 +7,10 @@ on:
         description: "Carga histórica: trazer TODOS os concluídos (vazio = rotina, últimos 15 dias)"
         type: boolean
         default: false
+      rever:
+        description: "Ler de novo os envelopes que foram pulados como 'não é PIM'"
+        type: boolean
+        default: false
       limite:
         description: "Máximo de envelopes nesta execução (vazio = sem limite)"
         default: ""
@@ -43,6 +47,7 @@ jobs:
           DRIVE_SECRET: ${{ secrets.DRIVE_SECRET }}
           TUDO: ${{ inputs.tudo && '1' || '' }}
           LIMITE: ${{ inputs.limite }}
+          REVER: ${{ inputs.rever && '1' || '' }}
           NODE_OPTIONS: "--max-old-space-size=6144"
       - name: Prints de erro
         if: always()
