@@ -73,9 +73,12 @@ const print = (page: Page, nome: string) => page.screenshot({ path: `erros/${nom
 
 // ------------------------------------------------------------------ login
 async function campoCodigo(page: Page) {
-  const sel = 'input[autocomplete="one-time-code"], input[name*="code" i], input[id*="code" i], input[name*="otp" i], input[inputmode="numeric"]';
-  const el = page.locator(sel).first();
-  return (await el.isVisible().catch(() => false)) ? el : null;
+  const sel = 'input[autocomplete="one-time-code"], input[name*="code" i], input[id*="code" i], input[name*="otp" i], input[inputmode="numeric"], input[placeholder*="code" i], input[placeholder*="código" i]';
+  for (const el of [page.locator(sel).first(), page.getByLabel(/Verification Code|C[óo]digo de verifica/i).first()])
+    if (await el.isVisible().catch(() => false)) return el;
+  if (/Verification Code|C[óo]digo de verifica|Get Code From Your Email/i.test(await page.locator("body").innerText().catch(() => "")))
+    return page.locator('input:visible').first();
+  return null;
 }
 
 async function pedirCodigo(page: Page) {
@@ -111,7 +114,7 @@ async function entrar(page: Page) {
   await senha.fill(SENHA);
   await page.getByRole("button", { name: /^(entrar|acessar|fazer login|log in|sign in)$/i }).first().click();
   // código de verificação (só em dispositivo novo)
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < 30; i++) {
     await page.waitForTimeout(2000);
     if (/apps\.docusign\.com/.test(page.url())) break;
     const c = await campoCodigo(page);
