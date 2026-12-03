@@ -86,6 +86,8 @@ export const num = (s: string | undefined | null): number | null => {
   if (!s) return null;
   const t = s.replace(/[^\d,.-]/g, "");
   if (!t) return null;
+  // valor digitado com ponto decimal ("1522.02"), comum nos formulários do DocuSign
+  if (/^-?\d+\.\d{1,2}$/.test(t)) return Number(t);
   const v = Number(t.replace(/\./g, "").replace(",", "."));
   return Number.isFinite(v) ? v : null;
 };
@@ -329,6 +331,7 @@ function completarDocusign(out: Proposta, odontoBenef: Beneficiario[]) {
     out.avisos.push(`Valor da proposta (${total}) não confere com a soma dos beneficiários (${Math.round(soma * 100) / 100}) — usada a soma`);
     total = soma;
   }
+  if (total > 500000) { out.avisos.push(`Valor total suspeito (${total}) — conferir no PDF`); total = 0; }
   out.valor_total = total ? Math.round(total * 100) / 100 : null;
   if (/^\d+$/.test(out.corretora_nome)) out.corretora_nome = "";
 }
