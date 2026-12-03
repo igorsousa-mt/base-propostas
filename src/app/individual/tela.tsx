@@ -58,6 +58,12 @@ export default function Individual() {
   }, [q]);
   useEffect(() => setPage(1), [qDeb, praca, sup, vend, plano, tipo, de, ate]);
 
+  const exportQs = useMemo(() => {
+    const sp = new URLSearchParams({ q: qDeb, praca, supervisor: sup, vendedor: vend, plano, tipo, de, ate, formato: "xlsx" });
+    for (const [k, v] of [...sp.entries()]) if (!v) sp.delete(k);
+    return sp.toString();
+  }, [qDeb, praca, sup, vend, plano, tipo, de, ate]);
+
   const carregar = useCallback(async () => {
     setLoad(true);
     const sp = new URLSearchParams({ q: qDeb, praca, supervisor: sup, vendedor: vend, plano, tipo, de, ate, page: String(page), size: "50" });
@@ -101,12 +107,18 @@ export default function Individual() {
                 </p>
               </div>
             </div>
+            <div className="flex gap-2">
+            <a href={`/api/individual?${exportQs}`} className="border border-white/25 rounded-lg px-3 py-2 text-sm text-white/90 hover:bg-white/10 inline-flex items-center gap-1.5" title="Baixa em Excel tudo o que está filtrado na tela">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v3h16v-3" /></svg>
+              Exportar Excel
+            </a>
             <button
               onClick={async () => { await fetch("/api/login", { method: "DELETE" }); location.href = "/login"; }}
               className="border border-white/25 rounded-lg px-3 py-2 text-sm text-white/80 hover:bg-white/10"
             >
               Sair
             </button>
+            </div>
           </header>
         </div>
       </div>

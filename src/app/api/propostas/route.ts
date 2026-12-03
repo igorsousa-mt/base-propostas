@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { ensureSchema, sql, upsertProposta, type Ingest } from "@/lib/db";
 import { praca } from "@/lib/pracas";
+import { data, nomeArquivo, planilha } from "@/lib/excel";
+import type { Beneficiario, Plano } from "@/lib/parser";
 
 // Lista com busca/filtros/paginação.
 export async function GET(req: Request) {
@@ -34,6 +36,8 @@ export async function GET(req: Request) {
   if (q.get("de")) conds.push(`data_proposta >= ${p(q.get("de"))}::date`);
   if (q.get("ate")) conds.push(`data_proposta <= ${p(q.get("ate"))}::date`);
   const where = conds.join(" AND ");
+
+  if (q.get("formato") === "xlsx") return exportar(where, params, new URL(req.url).origin, q);
 
   const page = Math.max(1, Number(q.get("page") || 1));
   const size = Math.min(200, Math.max(10, Number(q.get("size") || 50)));
@@ -77,4 +81,66 @@ export async function POST(req: Request) {
   if (exist) return NextResponse.json({ error: `A proposta ${body.dados.numero_proposta} já está na base — não foi adicionada para evitar duplicidade.` }, { status: 409 });
   const id = await upsertProposta({ ...body, origem: "manual" });
   return NextResponse.json({ ok: true, id });
+}
+
+// Exporta em Excel tudo o que está filtrado (sem paginação): aba de propostas + aba de beneficiários.
+async function exportar(where: string, params: unknown[], origin: string, q: URLSearchParams) {
+  const rows = await sql.query(
+    `SELECT id, numero_proposta, origem, praca_codigo, vendedor_codigo, vendedor_nome, corretora_nome,
+        to_char(data_proposta,'YYYY-MM-DD') AS data_proposta, to_char(data_vigencia,'YYYY-MM-DD') AS data_vigencia, status, cnpj,
+        razao_social, total_vidas, valor_total::float AS valor_total, dados, drive_file_id IS NOT NULL AS tem_pdf,
+        (SELECT supervisor FROM vendedor_supervisor vs WHERE vs.vendedor_nome = propostas.vendedor_nome) AS supervisor
+      FROM propostas WHERE ${where} ORDER BY data_proposta DESC NULLS LAST, id DESC`,
+    params
+  );
+  const props: unknown[][] = [];
+  const benef: unknown[][] = [];
+  for (const r of rows) {
+    const d = r.dados || {};
+    const planos = (d.planos || []) as Plano[];
+    const saude = planos.find((x) => x.tipo === "SAUDE");
+    const odonto = planos.filter((x) => x.tipo === "ODONTO").map((x) => x.nome).join(" / ");
+    const pr = praca(r.praca_codigo);
+    props.push([
+      r.numero_proposta, data(r.data_proposta), data(r.data_vigencia), r.status, r.praca_codigo, pr.nome, r.supervisor, r.vendedor_nome,
+      r.vendedor_codigo, r.corretora_nome, r.cnpj, r.razao_social, saude?.nome, saude?.reg_ans, saude?.segmentacao, saude?.coparticipacao,
+      saude?.acomodacao, saude?.abrangencia, odonto, r.total_vidas, r.valor_total, d.responsavel_nome, d.responsavel_telefone,
+      d.responsavel_email, [d.cidade, d.uf].filter(Boolean).join("/"), r.origem === "manual" ? "Anexo manual" : "Planium",
+      r.tem_pdf ? `${origin}/api/pdf/${r.id}` : null,
+    ]);
+    const regs = new Map(planos.map((x) => [x.reg_ans, x.nome]));
+    for (const b of (d.beneficiarios || []) as Beneficiario[])
+      benef.push([
+        r.numero_proposta, data(r.data_proposta), r.status, r.praca_codigo, pr.nome, r.supervisor, r.vendedor_nome, r.cnpj, r.razao_social,
+        b.nome, b.cpf, data(b.nascimento), regs.get(b.registro_ans) || saude?.nome, b.registro_ans, b.valor, b.aproveitamento_carencia,
+      ]);
+  }
+  return planilha(
+    [
+      {
+        nome: "Propostas",
+        colunas: [
+          { titulo: "Nº proposta", largura: 14 }, { titulo: "Data", tipo: "data" }, { titulo: "Vigência", tipo: "data" }, { titulo: "Status", largura: 16 },
+          { titulo: "Cód. praça" }, { titulo: "Praça", largura: 20 }, { titulo: "Supervisor", largura: 22 }, { titulo: "Vendedor", largura: 30 },
+          { titulo: "Cód. vendedor", largura: 14 }, { titulo: "Corretora", largura: 28 }, { titulo: "CNPJ", largura: 20 }, { titulo: "Razão social", largura: 40 },
+          { titulo: "Plano", largura: 34 }, { titulo: "Registro ANS", largura: 14 }, { titulo: "Segmentação", largura: 22 }, { titulo: "Coparticipação", largura: 16 },
+          { titulo: "Acomodação", largura: 16 }, { titulo: "Abrangência", largura: 16 }, { titulo: "Odonto", largura: 28 }, { titulo: "Vidas", tipo: "numero", largura: 8 },
+          { titulo: "Valor total", tipo: "moeda", largura: 14 }, { titulo: "Responsável", largura: 28 }, { titulo: "Telefone", largura: 16 },
+          { titulo: "E-mail", largura: 28 }, { titulo: "Cidade/UF", largura: 20 }, { titulo: "Origem", largura: 14 }, { titulo: "PDF", tipo: "link", largura: 12 },
+        ],
+        linhas: props,
+      },
+      {
+        nome: "Beneficiários",
+        colunas: [
+          { titulo: "Nº proposta", largura: 14 }, { titulo: "Data", tipo: "data" }, { titulo: "Status", largura: 16 }, { titulo: "Cód. praça" },
+          { titulo: "Praça", largura: 20 }, { titulo: "Supervisor", largura: 22 }, { titulo: "Vendedor", largura: 30 }, { titulo: "CNPJ", largura: 20 },
+          { titulo: "Razão social", largura: 40 }, { titulo: "Beneficiário", largura: 34 }, { titulo: "CPF", largura: 16 }, { titulo: "Nascimento", tipo: "data" },
+          { titulo: "Plano", largura: 34 }, { titulo: "Registro ANS", largura: 14 }, { titulo: "Valor", tipo: "moeda" }, { titulo: "Aproveit. carência", largura: 18 },
+        ],
+        linhas: benef,
+      },
+    ],
+    nomeArquivo("PIM", q.get("de"), q.get("ate"))
+  );
 }

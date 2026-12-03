@@ -95,6 +95,12 @@ export default function Base() {
     carregar();
   }, [carregar]);
 
+  const exportQs = useMemo(() => {
+    const sp = new URLSearchParams({ q: qDeb, praca, vendedor: vend, status, de, ate, supervisor: sup, plano, formato: "xlsx" });
+    for (const [k, v] of [...sp.entries()]) if (!v) sp.delete(k);
+    return sp.toString();
+  }, [qDeb, praca, vend, status, de, ate, sup, plano]);
+
   const vendedores = useMemo(
     () => {
       const doSup = sup && sup !== "__sem__" ? new Set(data?.facets.supervisores?.find((x) => x.nome === sup)?.vendedores || []) : null;
@@ -129,6 +135,10 @@ export default function Base() {
             </div>
           </div>
           <div className="flex gap-2">
+<a href={`/api/propostas?${exportQs}`} className="border border-white/25 rounded-lg px-3 py-2 text-sm text-white/90 hover:bg-white/10 inline-flex items-center gap-1.5" title="Baixa em Excel tudo o que está filtrado na tela">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v3h16v-3" /></svg>
+              Exportar Excel
+            </a>
             <button onClick={() => setAnexar(true)} className="bg-laranja hover:bg-laranja-escuro text-white rounded-lg px-4 py-2 text-sm font-medium shadow-lg shadow-black/20">
               + Anexar proposta
             </button>
