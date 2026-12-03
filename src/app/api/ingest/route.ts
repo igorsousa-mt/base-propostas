@@ -35,6 +35,7 @@ export async function POST(req: Request) {
     };
     const n1 = await fix(["152", "1567", "159", "165"], "156");
     const n2 = await fix(["704", "753"], "735");
+    await fix(["498A"], "49A8");
     const n3 = await sql`UPDATE propostas SET praca_codigo = COALESCE(NULLIF(corretora_nome, ''), '9050'), corretora_nome = 'AMELS',
         dados = jsonb_set(jsonb_set(dados, '{praca_codigo}', to_jsonb(COALESCE(NULLIF(corretora_nome, ''), '9050'))), '{corretora_nome}', '"AMELS"'), updated_at = now()
       WHERE praca_codigo ~ '^[^0-9]+$' RETURNING id`;

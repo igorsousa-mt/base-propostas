@@ -345,7 +345,7 @@ function completarDocusign(out: Proposta, odontoBenef: Beneficiario[]) {
 }
 
 // ---------------------------------------------------------------- praça digitada errada (propostas preenchidas à mão)
-const PRACA_CORRIGIDA: Record<string, string> = { "152": "156", "1567": "156", "159": "156", "165": "156", "704": "735", "753": "735" };
+const PRACA_CORRIGIDA: Record<string, string> = { "152": "156", "1567": "156", "159": "156", "165": "156", "704": "735", "753": "735", "498A": "49A8" };
 export const PRACA_OUTRA_CORRETORA = ["5418"];
 function corrigirPraca(out: Proposta) {
   // código e nome da representação trocados ("AMELS" no lugar do código e "9050" no lugar do nome)
