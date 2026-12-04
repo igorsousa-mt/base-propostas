@@ -65,6 +65,10 @@ export function ensureSchema() {
     )`;
     await sql`CREATE INDEX IF NOT EXISTS individuais_data_idx ON individuais (data_status DESC)`;
     await sql`CREATE TABLE IF NOT EXISTS vendedor_supervisor (vendedor_nome text PRIMARY KEY, supervisor text NOT NULL, atualizado timestamptz DEFAULT now())`;
+    // mesmo vendedor escrito de jeitos diferentes → nome único
+    await sql`CREATE TABLE IF NOT EXISTS vendedor_alias (alias text PRIMARY KEY, canonico text NOT NULL)`;
+    // ajustes manuais por proposta (campo ilegível no PDF etc.) — valem por cima do que o robô ler
+    await sql`CREATE TABLE IF NOT EXISTS propostas_ajustes (numero_proposta text PRIMARY KEY, campos jsonb NOT NULL)`;
     await sql`CREATE TABLE IF NOT EXISTS meta (chave text PRIMARY KEY, valor jsonb, atualizado timestamptz DEFAULT now())`;
   })().catch((e) => {
     ready = null;
@@ -90,7 +94,10 @@ const d = (s?: string | null) => (s && /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0,
 
 export async function upsertProposta(i: Ingest) {
   await ensureSchema();
-  const p = i.dados;
+  const aj = (await sql`SELECT campos FROM propostas_ajustes WHERE numero_proposta = ${i.dados.numero_proposta}`)[0]?.campos;
+  const p = aj ? { ...i.dados, ...aj } : i.dados;
+  const vend = (p.vendedor_nome || "").trim().replace(/\s+/g, " ").toUpperCase();
+  const vendedorNome = vend ? ((await sql`SELECT canonico FROM vendedor_alias WHERE alias = ${vend}`)[0]?.canonico || vend) : null;
   if (!p.numero_proposta) throw new Error("numero_proposta ausente");
   const titular = p.beneficiarios[0]?.nome || p.responsavel_nome || p.razao_social;
   const pr = praca(p.praca_codigo);
@@ -101,7 +108,7 @@ export async function upsertProposta(i: Ingest) {
       corretora_nome, data_proposta, data_vigencia, status, cnpj, razao_social, titular, total_vidas, valor_total, dados,
       drive_file_id, drive_url, arquivo_nome)
     VALUES (${p.numero_proposta}, ${i.planium_id ?? null}, ${i.envelope_id ?? null}, ${i.origem || "planium"}, ${p.praca_codigo || null}, ${pr.nome},
-      ${p.vendedor_codigo || null}, ${(p.vendedor_nome || "").trim().replace(/\s+/g, " ").toUpperCase() || null}, ${p.corretora_nome || null},
+      ${p.vendedor_codigo || null}, ${vendedorNome}, ${p.corretora_nome || null},
       ${d(i.data_proposta) || d(p.data_proposta)}, ${d(i.data_vigencia) || d(p.data_vigencia)}, ${i.status ?? null}, ${p.cnpj || null},
       ${p.razao_social || null}, ${titular || null}, ${p.total_vidas}, ${p.valor_total}, ${JSON.stringify(p)},
       ${i.drive_file_id ?? null}, ${i.drive_url ?? null}, ${i.arquivo_nome ?? null})

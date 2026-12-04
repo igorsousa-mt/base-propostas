@@ -35,6 +35,31 @@ export async function POST(req: Request) {
       AND vendedor_nome NOT IN (SELECT DISTINCT vendedor_nome FROM individuais WHERE vendedor_nome IS NOT NULL) RETURNING 1`;
     return NextResponse.json({ ok: true, propostas: a.length, vinculosOrfaos: b.length });
   }
+  // { aliases: [{alias, canonico}] } — junta variações de nome do mesmo vendedor
+  if (body.aliases) {
+    let n = 0;
+    for (const { alias, canonico } of body.aliases as { alias: string; canonico: string }[]) {
+      if (!alias || !canonico || alias === canonico) continue;
+      await sql`INSERT INTO vendedor_alias (alias, canonico) VALUES (${alias}, ${canonico}) ON CONFLICT (alias) DO UPDATE SET canonico = EXCLUDED.canonico`;
+      await sql`UPDATE vendedor_alias SET canonico = ${canonico} WHERE canonico = ${alias}`;
+      n += (await sql`UPDATE propostas SET vendedor_nome = ${canonico} WHERE vendedor_nome = ${alias} RETURNING 1`).length;
+      n += (await sql`UPDATE individuais SET vendedor_nome = ${canonico} WHERE vendedor_nome = ${alias} RETURNING 1`).length;
+      // o supervisor passa para o nome único (se ele ainda não tiver)
+      await sql`INSERT INTO vendedor_supervisor (vendedor_nome, supervisor) SELECT ${canonico}, supervisor FROM vendedor_supervisor WHERE vendedor_nome = ${alias} ON CONFLICT (vendedor_nome) DO NOTHING`;
+      await sql`DELETE FROM vendedor_supervisor WHERE vendedor_nome = ${alias}`;
+    }
+    return NextResponse.json({ ok: true, registros: n });
+  }
+  // { ajustes: [{numero_proposta, campos}] } — correção manual que o robô não sobrescreve
+  if (body.ajustes) {
+    for (const a of body.ajustes as { numero_proposta: string; campos: Record<string, unknown> }[]) {
+      await sql`INSERT INTO propostas_ajustes (numero_proposta, campos) VALUES (${a.numero_proposta}, ${JSON.stringify(a.campos)})
+        ON CONFLICT (numero_proposta) DO UPDATE SET campos = propostas_ajustes.campos || EXCLUDED.campos`;
+      const r = (await sql`SELECT dados FROM propostas WHERE numero_proposta = ${a.numero_proposta}`)[0];
+      if (r) await upsertProposta({ dados: { ...r.dados, ...a.campos }, origem: undefined } as never);
+    }
+    return NextResponse.json({ ok: true });
+  }
   if (body.corrigirPracasDigitadas) {
     const fix = async (de: string[], para: string) => {
       const r = await sql`UPDATE propostas SET praca_codigo = ${para}, dados = jsonb_set(dados, '{praca_codigo}', to_jsonb(${para}::text)), updated_at = now()

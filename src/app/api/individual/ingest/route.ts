@@ -30,11 +30,13 @@ export async function POST(req: Request) {
   for (const it of body.itens || []) {
     try {
       const d = it.dados;
+      const vend = (it.vendedor_nome || "").trim().replace(/\s+/g, " ").toUpperCase();
+      const vendedorNome = vend ? ((await sql`SELECT canonico FROM vendedor_alias WHERE alias = ${vend}`)[0]?.canonico || vend) : null;
       const planoPrincipal = d.beneficiarios[0]?.plano || d.contratante.plano;
       const valor = d.valor_liquido ?? d.beneficiarios.reduce((a, b) => a + (b.valor_medico || 0) + (b.valor_odonto || 0), 0);
       await sql`INSERT INTO individuais (orcamento, praca_codigo, vendedor_codigo, vendedor_nome, tipo_contratante, contratante, status,
           data_status, data_envio, vencimento, vigencia, plano, vidas, valor_total, dados)
-        VALUES (${d.orcamento}, ${it.praca_codigo}, ${it.vendedor_codigo || null}, ${(it.vendedor_nome || "").toUpperCase() || null}, ${d.tipo_contratante},
+        VALUES (${d.orcamento}, ${it.praca_codigo}, ${it.vendedor_codigo || null}, ${vendedorNome}, ${d.tipo_contratante},
           ${d.contratante.nome || null}, ${it.status}, ${iso(it.data_status)}, ${iso(it.data_envio)}, ${it.vencimento || null}, ${it.vigencia || null},
           ${planoPrincipal || null}, ${d.vidas}, ${valor}, ${JSON.stringify(d)})
         ON CONFLICT (orcamento) DO UPDATE SET praca_codigo = EXCLUDED.praca_codigo, vendedor_codigo = EXCLUDED.vendedor_codigo,
