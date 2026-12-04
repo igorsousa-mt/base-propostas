@@ -71,7 +71,7 @@ jobs:
   # depois da carga histórica, relê do Drive todas as propostas DocuSign com o leitor atual
   reprocessar:
     needs: docusign
-    if: ${{ always() && inputs.tudo }}
+    if: ${{ !cancelled() && inputs.tudo }}
     runs-on: ubuntu-latest
     timeout-minutes: 330
     strategy:
