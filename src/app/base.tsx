@@ -17,6 +17,9 @@ type Row = {
   vendedor_nome: string | null;
   corretora_nome: string | null;
   data_proposta: string | null;
+  data_assinatura?: string | null;
+  data_cadastro?: string | null;
+  codigo_hapvida?: string | null;
   data_vigencia: string | null;
   status: string | null;
   cnpj: string | null;
@@ -293,7 +296,7 @@ export function Campo({ l, v }: { l: string; v?: string | number | null }) {
   );
 }
 
-export function Detalhe({ r }: { r: Pick<Row, "dados" | "praca_codigo" | "praca_nome" | "status" | "data_vigencia" | "planium_id"> & { supervisor?: string | null } }) {
+export function Detalhe({ r }: { r: Pick<Row, "dados" | "praca_codigo" | "praca_nome" | "status" | "data_vigencia" | "planium_id"> & Partial<Pick<Row, "data_proposta" | "data_assinatura" | "data_cadastro" | "codigo_hapvida">> & { supervisor?: string | null } }) {
   const d = r.dados;
   return (
     <div className="space-y-5">
@@ -324,7 +327,9 @@ export function Detalhe({ r }: { r: Pick<Row, "dados" | "praca_codigo" | "praca_
           <h3 className="font-semibold text-sm mb-3 text-navy">Venda</h3>
           <div className="grid grid-cols-2 gap-3">
             <Campo l="Nº proposta" v={d.numero_proposta} />
-            <Campo l="Data" v={dataBR(d.data_proposta)} />
+            <Campo l="Data da venda (mês)" v={dataBR(r.data_proposta ?? d.data_proposta)} />
+            <Campo l="Assinatura" v={dataBR(r.data_assinatura)} />
+            <Campo l="Cadastro Hapvida" v={r.data_cadastro ? `${dataBR(r.data_cadastro)}${r.codigo_hapvida ? ` · ${r.codigo_hapvida}` : ""}` : null} />
             <Campo l="Vigência" v={dataBR(r.data_vigencia)} />
             <Campo l="Status" v={r.status ? STATUS_TXT[r.status] || r.status : null} />
             <Campo l="Vendedor" v={d.vendedor_nome} />

@@ -50,6 +50,14 @@ export async function POST(req: Request) {
     }
     return NextResponse.json({ ok: true, registros: n });
   }
+  // { cadastroHapvida: [{numero_proposta, data_cadastro, codigo}] } — relatório de empresas da Hapvida
+  if (body.cadastroHapvida) {
+    let n = 0;
+    for (const c of body.cadastroHapvida as { numero_proposta: string; data_cadastro: string; codigo?: string }[])
+      n += (await sql`UPDATE propostas SET data_cadastro = ${c.data_cadastro}::date, codigo_hapvida = COALESCE(${c.codigo || null}, codigo_hapvida)
+        WHERE numero_proposta = ${c.numero_proposta} RETURNING 1`).length;
+    return NextResponse.json({ ok: true, atualizados: n });
+  }
   // { ajustes: [{numero_proposta, campos}] } — correção manual que o robô não sobrescreve
   if (body.ajustes) {
     for (const a of body.ajustes as { numero_proposta: string; campos: Record<string, unknown> }[]) {

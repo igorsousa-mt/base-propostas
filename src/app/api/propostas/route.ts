@@ -33,8 +33,8 @@ export async function GET(req: Request) {
   else if (q.get("supervisor")) conds.push(`vendedor_nome IN (SELECT vendedor_nome FROM vendedor_supervisor WHERE supervisor = ${p(q.get("supervisor"))})`);
   if (q.get("plano")) conds.push(`dados->'planos' @> ${p(JSON.stringify([{ nome: q.get("plano") }]))}::jsonb`);
   if (q.get("origem")) conds.push(`origem = ${p(q.get("origem"))}`);
-  if (q.get("de")) conds.push(`data_proposta >= ${p(q.get("de"))}::date`);
-  if (q.get("ate")) conds.push(`data_proposta <= ${p(q.get("ate"))}::date`);
+  if (q.get("de")) conds.push(`COALESCE(data_cadastro, data_proposta) >= ${p(q.get("de"))}::date`);
+  if (q.get("ate")) conds.push(`COALESCE(data_cadastro, data_proposta) <= ${p(q.get("ate"))}::date`);
   const where = conds.join(" AND ");
 
   if (q.get("formato") === "xlsx") return exportar(where, params, new URL(req.url).origin, q);
@@ -45,11 +45,11 @@ export async function GET(req: Request) {
   const [rows, tot, facets, meta] = await Promise.all([
     sql.query(
       `SELECT id, numero_proposta, planium_id, origem, praca_codigo, praca_nome, vendedor_codigo, vendedor_nome, corretora_nome,
-          to_char(data_proposta,'YYYY-MM-DD') AS data_proposta, to_char(data_vigencia,'YYYY-MM-DD') AS data_vigencia, status, cnpj,
+          to_char(COALESCE(data_cadastro, data_proposta),'YYYY-MM-DD') AS data_proposta, to_char(data_proposta,'YYYY-MM-DD') AS data_assinatura, to_char(data_cadastro,'YYYY-MM-DD') AS data_cadastro, codigo_hapvida, to_char(data_vigencia,'YYYY-MM-DD') AS data_vigencia, status, cnpj,
           razao_social, titular, total_vidas, valor_total::float AS valor_total, dados, drive_file_id IS NOT NULL AS tem_pdf,
           (SELECT supervisor FROM vendedor_supervisor vs WHERE vs.vendedor_nome = propostas.vendedor_nome) AS supervisor
         FROM propostas WHERE ${where}
-        ORDER BY data_proposta DESC NULLS LAST, id DESC LIMIT ${size} OFFSET ${(page - 1) * size}`,
+        ORDER BY COALESCE(data_cadastro, data_proposta) DESC NULLS LAST, id DESC LIMIT ${size} OFFSET ${(page - 1) * size}`,
       params
     ),
     sql.query(
@@ -87,10 +87,10 @@ export async function POST(req: Request) {
 async function exportar(where: string, params: unknown[], origin: string, q: URLSearchParams) {
   const rows = await sql.query(
     `SELECT id, numero_proposta, origem, praca_codigo, vendedor_codigo, vendedor_nome, corretora_nome,
-        to_char(data_proposta,'YYYY-MM-DD') AS data_proposta, to_char(data_vigencia,'YYYY-MM-DD') AS data_vigencia, status, cnpj,
+        to_char(COALESCE(data_cadastro, data_proposta),'YYYY-MM-DD') AS data_proposta, to_char(data_proposta,'YYYY-MM-DD') AS data_assinatura, to_char(data_cadastro,'YYYY-MM-DD') AS data_cadastro, codigo_hapvida, to_char(data_vigencia,'YYYY-MM-DD') AS data_vigencia, status, cnpj,
         razao_social, total_vidas, valor_total::float AS valor_total, dados, drive_file_id IS NOT NULL AS tem_pdf,
         (SELECT supervisor FROM vendedor_supervisor vs WHERE vs.vendedor_nome = propostas.vendedor_nome) AS supervisor
-      FROM propostas WHERE ${where} ORDER BY data_proposta DESC NULLS LAST, id DESC`,
+      FROM propostas WHERE ${where} ORDER BY COALESCE(data_cadastro, data_proposta) DESC NULLS LAST, id DESC`,
     params
   );
   const props: unknown[][] = [];
@@ -106,7 +106,7 @@ async function exportar(where: string, params: unknown[], origin: string, q: URL
       r.vendedor_codigo, r.corretora_nome, r.cnpj, r.razao_social, saude?.nome, saude?.reg_ans, saude?.segmentacao, saude?.coparticipacao,
       saude?.acomodacao, saude?.abrangencia, odonto, r.total_vidas, r.valor_total, d.responsavel_nome, d.responsavel_telefone,
       d.responsavel_email, [d.cidade, d.uf].filter(Boolean).join("/"), r.origem === "manual" ? "Anexo manual" : r.origem === "docusign" ? "DocuSign" : "Planium",
-      r.tem_pdf ? `${origin}/api/pdf/${r.id}` : null,
+      r.tem_pdf ? `${origin}/api/pdf/${r.id}` : null, data(r.data_assinatura), data(r.data_cadastro), r.codigo_hapvida,
     ]);
     const regs = new Map(planos.map((x) => [x.reg_ans, x.nome]));
     for (const b of (d.beneficiarios || []) as Beneficiario[])
@@ -127,6 +127,7 @@ async function exportar(where: string, params: unknown[], origin: string, q: URL
           { titulo: "Acomodação", largura: 16 }, { titulo: "Abrangência", largura: 16 }, { titulo: "Odonto", largura: 28 }, { titulo: "Vidas", tipo: "numero", largura: 8 },
           { titulo: "Valor total", tipo: "moeda", largura: 14 }, { titulo: "Responsável", largura: 28 }, { titulo: "Telefone", largura: 16 },
           { titulo: "E-mail", largura: 28 }, { titulo: "Cidade/UF", largura: 20 }, { titulo: "Origem", largura: 14 }, { titulo: "PDF", tipo: "link", largura: 12 },
+          { titulo: "Data assinatura", tipo: "data" }, { titulo: "Cadastro Hapvida", tipo: "data" }, { titulo: "Cód. empresa Hapvida", largura: 14 },
         ],
         linhas: props,
       },

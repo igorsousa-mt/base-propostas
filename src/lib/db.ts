@@ -34,6 +34,9 @@ export function ensureSchema() {
     )`;
     await sql`CREATE INDEX IF NOT EXISTS propostas_data_idx ON propostas (data_proposta DESC)`;
     await sql`ALTER TABLE propostas ADD COLUMN IF NOT EXISTS envelope_id text UNIQUE`;
+    // data em que a Hapvida cadastrou/processou a venda (é ela que conta para o mês) e código da empresa na Hapvida
+    await sql`ALTER TABLE propostas ADD COLUMN IF NOT EXISTS data_cadastro date`;
+    await sql`ALTER TABLE propostas ADD COLUMN IF NOT EXISTS codigo_hapvida text`;
     // envelopes do DocuSign já analisados (gravados, repetidos ou que não são PIM) — para não baixar de novo
     await sql`CREATE TABLE IF NOT EXISTS docusign_vistos (
       envelope_id text PRIMARY KEY,
