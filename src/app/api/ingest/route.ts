@@ -33,7 +33,7 @@ export async function POST(req: Request) {
         WHERE praca_codigo = ANY(${de}) RETURNING id`;
       return r.length;
     };
-    const n1 = await fix(["152", "1567", "159", "165", "105", "175"], "156");
+    const n1 = await fix(["152", "1567", "159", "165", "105", "175", "158"], "156");
     const n2 = await fix(["704", "753", "597", "1577190", "578", "375"], "735");
     await fix(["498A"], "49A8");
     const n5 = await fix(["9060"], "9050");
