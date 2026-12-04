@@ -18,6 +18,6 @@ export async function GET(req: Request) {
       envelopes: [...base.map((r) => r.envelope_id).filter(Boolean), ...vistos.filter((r) => !(rever && r.situacao === "nao_e_pim")).map((r) => r.envelope_id)],
     });
   }
-  const rows = await sql`SELECT numero_proposta, planium_id, origem, status, (drive_file_id IS NOT NULL) AS no_drive, drive_file_id, drive_url, arquivo_nome FROM propostas`;
+  const rows = await sql`SELECT numero_proposta, planium_id, origem, status, (drive_file_id IS NOT NULL) AS no_drive, drive_file_id, drive_url, arquivo_nome FROM propostas ORDER BY numero_proposta`;
   return NextResponse.json(rows);
 }

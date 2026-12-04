@@ -30,7 +30,8 @@ const base = (await site("/api/existing")) as { numero_proposta: string; origem:
 const numeros = new Set(base.map((r) => r.numero_proposta));
 const todos = base
   .filter((r) => r.origem === "docusign" && r.drive_file_id)
-  .filter((_, i) => i % PARTES === PARTE);
+  // divisão pelo próprio número (a lista do site não vem sempre na mesma ordem)
+  .filter((r) => [...r.numero_proposta].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % PARTES === PARTE);
 log(`${todos.length} propostas DocuSign para reler`);
 let ok = 0, erro = 0;
 const fila = [...todos];
