@@ -90,6 +90,8 @@ export const num = (s: string | undefined | null): number | null => {
   if (!t) return null;
   // valor digitado com ponto decimal ("1522.02"), comum nos formulários do DocuSign
   if (/^-?\d+\.\d{1,2}$/.test(t)) return Number(t);
+  // milhar e decimal com ponto ("1.023.5" = 1.023,50)
+  if (/^-?\d{1,3}(\.\d{3})+\.\d{1,2}$/.test(t)) return Number(t.replace(/\.(?=.*\.)/g, ""));
   const v = Number(t.replace(/\./g, "").replace(",", "."));
   return Number.isFinite(v) ? v : null;
 };
