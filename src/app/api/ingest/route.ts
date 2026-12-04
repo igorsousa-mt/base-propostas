@@ -27,6 +27,12 @@ export async function POST(req: Request) {
   // remove propostas de outra corretora
   for (const n of (body.removerNumeros || []) as string[]) await sql`DELETE FROM propostas WHERE numero_proposta = ${n}`;
   // correção única das praças digitadas errado
+  // nomes de vendedor em maiúsculas (o vínculo com o supervisor é pelo nome)
+  if (body.vendedorMaiusculo) {
+    const a = await sql`UPDATE propostas SET vendedor_nome = upper(regexp_replace(trim(vendedor_nome), '\s+', ' ', 'g')) WHERE vendedor_nome <> upper(regexp_replace(trim(vendedor_nome), '\s+', ' ', 'g')) RETURNING 1`;
+    const b = await sql`UPDATE individuais SET vendedor_nome = upper(regexp_replace(trim(vendedor_nome), '\s+', ' ', 'g')) WHERE vendedor_nome <> upper(regexp_replace(trim(vendedor_nome), '\s+', ' ', 'g')) RETURNING 1`;
+    return NextResponse.json({ ok: true, propostas: a.length, individuais: b.length });
+  }
   if (body.corrigirPracasDigitadas) {
     const fix = async (de: string[], para: string) => {
       const r = await sql`UPDATE propostas SET praca_codigo = ${para}, dados = jsonb_set(dados, '{praca_codigo}', to_jsonb(${para}::text)), updated_at = now()

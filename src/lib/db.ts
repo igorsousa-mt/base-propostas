@@ -101,7 +101,7 @@ export async function upsertProposta(i: Ingest) {
       corretora_nome, data_proposta, data_vigencia, status, cnpj, razao_social, titular, total_vidas, valor_total, dados,
       drive_file_id, drive_url, arquivo_nome)
     VALUES (${p.numero_proposta}, ${i.planium_id ?? null}, ${i.envelope_id ?? null}, ${i.origem || "planium"}, ${p.praca_codigo || null}, ${pr.nome},
-      ${p.vendedor_codigo || null}, ${p.vendedor_nome || null}, ${p.corretora_nome || null},
+      ${p.vendedor_codigo || null}, ${(p.vendedor_nome || "").trim().replace(/\s+/g, " ").toUpperCase() || null}, ${p.corretora_nome || null},
       ${d(i.data_proposta) || d(p.data_proposta)}, ${d(i.data_vigencia) || d(p.data_vigencia)}, ${i.status ?? null}, ${p.cnpj || null},
       ${p.razao_social || null}, ${titular || null}, ${p.total_vidas}, ${p.valor_total}, ${JSON.stringify(p)},
       ${i.drive_file_id ?? null}, ${i.drive_url ?? null}, ${i.arquivo_nome ?? null})
