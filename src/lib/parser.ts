@@ -441,6 +441,27 @@ function parseBeneficiarios(p: Page, out: Proposta, destino: Beneficiario[] = ou
       aproveitamento_carencia: col(C.car, 9999).replace(/[^SN]/gi, "").toUpperCase().slice(0, 1),
     });
   }
+  // linhas sem data de nascimento preenchida (acontece no DocuSign): âncora = CPF + registro ANS/valor na mesma linha
+  const cpfs = p.items.filter((i) => i.x < C.nome - 10 && /^(\d{3}\.\d{3}\.\d{3}-\d{2}|\d{11})$/.test(i.s.trim()));
+  for (const c of cpfs.sort((a, b) => b.y - a.y)) {
+    const r = p.items.filter((i) => Math.abs(i.y - c.y) <= 4).sort((a, b) => a.x - b.x);
+    const col = (x0: number, x1: number) => clean(r.filter((i) => i.x >= x0 && i.x < x1).map((i) => i.s).join(" "));
+    const cpf = c.s.includes(".") ? c.s.trim() : fmtCpf(c.s.trim());
+    if (destino.some((b) => b.cpf === cpf)) continue;
+    const meio = col(C.nome - 10, C.mae);
+    if (/\d{2}[\/.,-]\d{2}[\/.,-]\d{2}/.test(meio)) continue; // tem data: já tratada acima
+    const dm = meio.match(/^(.*?)(?:\s+([A-Z]))?$/);
+    const nome = clean(dm?.[1] || "");
+    let mae = col(C.mae, C.valor);
+    const rm = mae.match(REG_ANS_BENEF_RE) || mae.match(REG_ANS_FLEX_RE) || mae.match(REG_ANS_SOLTO_RE);
+    const valor = moeda(col(C.valor, C.car));
+    if (!rm || valor == null || !nome || /\d/.test(nome)) continue;
+    mae = clean(mae.replace(rm[0], ""));
+    destino.push({
+      cpf, nome, nascimento: "", estado_civil: dm?.[2] || "", nome_mae: mae, registro_ans: fmtReg(rm[0]), valor,
+      aproveitamento_carencia: col(C.car, 9999).replace(/[^SN]/gi, "").toUpperCase().slice(0, 1),
+    });
+  }
 }
 
 // Variante com cabeçalho na própria página: CPF | Nome | Tipo | Dt Nascimento | Estado Civil | Nome da mãe | Num Reg ANS | Valor | Carência
