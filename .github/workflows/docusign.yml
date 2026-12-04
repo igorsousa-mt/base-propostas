@@ -46,7 +46,7 @@ jobs:
           key: pw-${{ hashFiles('package-lock.json') }}
       - run: npx playwright install --with-deps chromium
       - name: Rodar robô
-        run: npm run robo:docusign
+        run: npm run robo:docusign || (echo "falhou — tentando de novo em 30s"; sleep 30; npm run robo:docusign)
         env:
           DOCUSIGN_EMAIL: ${{ secrets.DOCUSIGN_EMAIL }}
           DOCUSIGN_SENHA: ${{ secrets.DOCUSIGN_SENHA }}

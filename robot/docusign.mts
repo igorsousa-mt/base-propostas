@@ -139,7 +139,8 @@ async function entrar(page: Page) {
     const err = await page.locator('[role="alert"], .error, [data-qa*="error"]').first().innerText({ timeout: 1000 }).catch(() => "");
     if (/incorret|inválid|invalid|wrong/i.test(err)) throw new Error(`login DocuSign recusado: ${err.slice(0, 120)}`);
   }
-  if (!noApp(page)) await page.goto(LISTA, { waitUntil: "domcontentloaded" });
+  // depois do login o DocuSign às vezes cai no Início (send/home) em vez da lista de concluídos: vai direto para a lista
+  if (!noApp(page, "/send/documents")) await page.goto(LISTA, { waitUntil: "domcontentloaded" });
   await page.waitForTimeout(4000);
   if (!noApp(page, "/send")) {
     await print(page, "login");
@@ -157,8 +158,9 @@ async function linhas(page: Page): Promise<Linha[]> {
     try { await page.locator('[data-qa^="manage-envelopes-list.row."]').first().waitFor({ timeout: 60000 }); break; }
     catch (e) {
       if (t >= 2) throw e;
-      log("lista não carregou — recarregando");
-      await page.reload({ waitUntil: "domcontentloaded" }).catch(() => {});
+      // se saiu da lista (ex.: caiu no Início), volta para ela; senão recarrega
+      if (!noApp(page, "/send/documents")) { log(`fora da lista (${new URL(page.url()).pathname}) — abrindo a lista de concluídos`); await page.goto(LISTA, { waitUntil: "domcontentloaded" }).catch(() => {}); }
+      else { log("lista não carregou — recarregando"); await page.reload({ waitUntil: "domcontentloaded" }).catch(() => {}); }
       await page.waitForTimeout(5000);
     }
   }
